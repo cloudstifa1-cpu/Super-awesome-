@@ -31,8 +31,17 @@ with sync_playwright() as pw:
     assert sum(map(len,rows().values()))==sum(h['faction']['name']=='Dwarves' and h['rarity']['name']=='Epic' for h in H)
     g.select_option('#tFaction','');g.select_option('#tRarity','');g.select_option('#tWhere','clan-boss');g.screenshot(path='/tmp/t1.png')
     first=g.locator('#tRows button').first;name=first.inner_text().split('\n')[0];first.click();g.wait_for_timeout(200)
-    d=g.inner_text('#detail');assert name in d and 'Clan Boss' in d and 'Back to Tier List' in d
-    g.screenshot(path='/tmp/t2.png');g.click('#tBack');assert g.is_visible('#tierView') and g.input_value('#tWhere')=='clan-boss'
+    d=g.inner_text('#detail');assert name in d and 'Clan Boss' in d and '← Back' in d
+    g.screenshot(path='/tmp/t2.png');g.click('#detail .backBtn');g.wait_for_timeout(150);assert g.is_visible('#tierView') and g.input_value('#tWhere')=='clan-boss'
+    # every boss button on a champion page opens that boss's list with the champion highlighted
+    g.click('[data-view=all]');g.fill('#search','Arbiter');g.locator('.hero').first.click()
+    arb=next(h for h in H if h['name']=='Arbiter');bosses=arb['boss_teams']['bosses'];assert g.locator('.bossBtn').count()==len(bosses)>0
+    for x in bosses:
+        g.click(f".bossBtn[data-boss='{x['boss']['key']}']")
+        assert g.is_visible('#tierView') and g.input_value('#tWhere')=='boss:'+x['boss']['key']
+        here=g.locator('#tRows .here');assert here.count()==1 and 'Arbiter' in here.inner_text() and f"#{x['rank']} " in here.inner_text()
+        g.screenshot(path='/tmp/b.png');here.click();assert 'Arbiter' in g.inner_text('#detail h2')
+    g.locator('.bossBtn').first.scroll_into_view_if_needed();g.screenshot(path='/tmp/a.png');print('ok boss buttons',len(bosses));g.fill('#search','')
     g.click('[data-view=favorites]');assert g.is_hidden('#tierView') and g.is_visible('#list')
     g.click('[data-view=all]');assert g.locator('.hero').count()==len(H)
     assert not errs,errs

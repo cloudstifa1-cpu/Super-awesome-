@@ -81,6 +81,15 @@ main.tiering .controls,main.tiering .filterBtn,main.tiering .fchips,main.tiering
 .tierList button{display:flex;align-items:center;gap:8px;text-align:left;padding:7px;color:#fff;overflow-wrap:anywhere}
 .tierList img{width:34px;height:34px;border-radius:6px;object-fit:cover;flex:none}
 .tierList small{display:block;font-size:12px;color:#f0f0f0}
+html{overflow-anchor:none}
+.backBtn{display:none;margin-bottom:10px}
+body.canback .backBtn{display:inline-block}
+button.chip{border-color:#a8606e;color:#fff;padding:8px 11px;border-radius:7px;font-size:13px}
+button.stat{text-align:left;border-color:#a8606e;width:100%}
+.fxl{display:inline;background:none;border:0;padding:0;box-shadow:none;color:#fff;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.fxl:hover{background:none}
+.bossBtn{color:#fff;border-color:#a8606e;padding:9px 11px;font-size:14px}
+.tierList button.here{outline:3px solid #fff;outline-offset:-1px}
 .tnote{font-size:13px;color:#fff;margin:8px 0}
 @media(min-width:761px){.tierList{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:761px){.fgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -90,7 +99,7 @@ main.tiering .controls,main.tiering .filterBtn,main.tiering .fchips,main.tiering
 <div class="controls"><input id="search" placeholder="Search champions, skills, buffs, debuffs…"><select id="rarity"><option value="">All rarities</option><option>Mythical</option><option>Legendary</option><option>Epic</option><option>Rare</option><option>Uncommon</option><option>Common</option></select><select id="faction"><option value="">All factions</option></select><select id="affinity"><option value="">All affinities</option><option>Magic</option><option>Spirit</option><option>Force</option><option>Void</option></select></div>
 <div class="tabs" id="tabs"><button class="active" data-view="all">All Champions</button><button data-view="favorites">★ Favorites</button><button data-view="tiers">Tier List</button></div>
 <div class="hhlinks"><a id="hhTier" href="https://hellhades.com/raid/tier-list/" target="_blank" rel="noopener">HellHades Champion Tier List</a><a id="hhDamage" href="https://hellhades.com/raid/damage-tier-list/" target="_blank" rel="noopener">HellHades Damage Tier List</a></div>
-<section id="tierView" hidden><div class="fgrid" id="tPick"></div><p class="tnote" id="tNote"></p><div id="tRows"></div></section>
+<section id="tierView" hidden><button class="primary backBtn" type="button">← Back</button><div class="fgrid" id="tPick"></div><p class="tnote" id="tNote"></p><div id="tRows"></div></section>
 <div class="controls"><select id="category"><option value="">Choose a team/category</option></select><button class="primary" id="newCat">＋ New category / team</button><button id="addCat">Add selected champion to category</button><button id="manageCat">Rename / delete category</button></div>
 <button class="primary filterBtn" id="filterBtn" aria-expanded="false">Filters</button>
 <div class="fchips" id="fchips"></div>
@@ -100,7 +109,7 @@ main.tiering .controls,main.tiering .filterBtn,main.tiering .fchips,main.tiering
 <h3>Stats at least (level 60, no gear)</h3><div class="fgrid" id="fStats"></div>
 <div class="actions"><button class="primary" id="fShow">Show champions</button><button id="fClear">Clear everything</button></div>
 </section>
-<div class="count" id="count">Loading champions…</div>
+<button class="primary backBtn" type="button">← Back</button><div class="count" id="count">Loading champions…</div>
 <div class="layout"><section class="list" id="list"><div class="empty">Loading champion list…</div></section><article class="detail" id="detail"><div class="empty">Choose a champion to view skills, stats, aura and books.</div></article></div>
 <footer>Champion data and HellHades guide notes embedded in this file. Searching and saved lists work offline. Portraits and skill icons may require internet. Data source: <a href="https://minislop.studio" target="_blank" rel="noopener">minislop.studio</a>. Game data snapshot: <span id="date"></span> · HellHades profiles checked: 2026-12-26.</footer>
 </main>
@@ -122,7 +131,7 @@ function init(){
  [...new Set(heroes.map(faction).filter(Boolean))].sort().forEach(x=>$('faction').add(new Option(x,x)));
  $('count').textContent=heroes.length.toLocaleString()+' champions loaded';setupFilters();setupTiers();renderCats();render();
  $('search').addEventListener('input',render);['rarity','faction','affinity','category'].forEach(id=>$(id).addEventListener('change',render));
- $('tabs').addEventListener('click',e=>{let b=e.target.closest('button[data-view]');if(!b)return;view=b.dataset.view;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active',x===b));showTiers(view==='tiers');if(view!=='tiers')render();});
+ $('tabs').addEventListener('click',e=>{let b=e.target.closest('button[data-view]');if(!b)return;setView(b.dataset.view);});
  $('newCat').onclick=()=>{let n=prompt('Name this category or team:');if(!n||!n.trim())return;if(prefs.categories.some(c=>c.name.toLowerCase()===n.trim().toLowerCase()))return alert('That category already exists.');prefs.categories.push({id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),name:n.trim(),ids:[]});save();renderCats();$('category').value=prefs.categories[prefs.categories.length-1].id;render();};
  $('addCat').onclick=()=>{let c=prefs.categories.find(x=>x.id===$('category').value);if(!selected)return alert('Choose a champion first.');if(!c)return alert('Create or choose a category first.');if(!c.ids.includes(selected.id))c.ids.push(selected.id);save();renderCats();alert(selected.name+' added to '+c.name+'.');};
  $('manageCat').onclick=()=>{let c=prefs.categories.find(x=>x.id===$('category').value);if(!c)return alert('Choose a category first.');let action=prompt('Type R to rename or D to delete “'+c.name+'”.');if(!action)return;if(action.toLowerCase()==='r'){let n=prompt('New category name:',c.name);if(n&&n.trim())c.name=n.trim();}else if(action.toLowerCase()==='d'){if(!confirm('Delete category '+c.name+'?'))return;prefs.categories=prefs.categories.filter(x=>x.id!==c.id);$('category').value='';}save();renderCats();render();};
@@ -163,6 +172,7 @@ const tierOf=(h,w)=>w?(h.rating?.locations||[]).find(l=>l.key===w)?.tier:h.ratin
 function champOk(h){const c=info(h),v=fv;
  if(v('fRole')&&!c.forms.some(f=>val(f.role)===v('fRole')))return false;
  if(v('fTier')){let i=TIERS.indexOf(tierOf(h,v('fWhere')));if(i<0||i>TIERS.indexOf(v('fTier')))return false;}
+ if(v('fTag')&&!(h.tags||[]).some(t=>t.key===v('fTag')))return false;
  if(v('fBoss')&&!(h.boss_teams?.bosses||[]).some(b=>b.boss.key===v('fBoss')))return false;
  if(v('fGet')&&!(h.where_to_get?.tags||[]).some(t=>t.key===v('fGet')))return false;
  if(v('fSet')&&!(h.auto_equip?.slots||[]).some(x=>val(x.set)===v('fSet')))return false;
@@ -196,7 +206,7 @@ function setupFilters(){
   +sel('fHits','Number of hits',[2,3,4,5].map(n=>[n,n+' or more']))
   +sel('fScale','Damage based on',[['ATK','ATK'],['DEF','DEF'],['HP','HP'],['SPD','SPD'],['RES','RES'],['ACC','ACC'],['TRG_HP','Enemy MAX HP']]);
  const parts=heroes.flatMap(h=>h.aura?.parts||[]);
- $('fChamp').innerHTML=sel('fRole','Role',uniq(heroes.map(h=>[val(h.role),val(h.role)])))
+ $('fChamp').innerHTML=sel('fTag','Ability tag',uniq(heroes.flatMap(h=>(h.tags||[]).map(t=>[t.key,t.name]))))+sel('fRole','Role',uniq(heroes.map(h=>[val(h.role),val(h.role)])))
   +sel('fWhere','Rated for',uniq(heroes.flatMap(h=>(h.rating?.locations||[]).map(l=>[l.key,l.name]))),'Overall')
   +sel('fTier','Rating at least',TIERS.slice(0,6).map(t=>[t,t==='SS'?'SS':t+' or better']))
   +sel('fBoss','Used in teams for',uniq(heroes.flatMap(h=>(h.boss_teams?.bosses||[]).map(b=>[b.boss.key,b.boss.name]))))
@@ -210,7 +220,7 @@ function setupFilters(){
  const open=o=>{$('fpanel').hidden=!o;$('filterBtn').setAttribute('aria-expanded',o);};
  $('filterBtn').onclick=()=>open($('fpanel').hidden);
  $('fShow').onclick=()=>{open(false);$('count').scrollIntoView({block:'start'});};
- $('fClear').onclick=()=>{fx=[];['search','rarity','faction','affinity','category'].forEach(i=>$(i).value='');$('fpanel').querySelectorAll('select,input').forEach(x=>x.value='');render();};
+ $('fClear').onclick=()=>{clearAll();render();};
  $('fchips').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.fx!==undefined)fx=fx.filter(n=>n!==b.dataset.fx);else $(b.dataset.id).value='';render();});
 }
 /* ---- Tier list ---- */
@@ -220,10 +230,33 @@ function setupTiers(){
  const copy=id=>[...$(id).options].map(o=>`<option value="${esc(o.value)}">${esc(o.text)}</option>`).join('');
  $('tPick').innerHTML=`<label class="wide">Tier list for<select id="tWhere"><optgroup label="Ranked in tiers"><option value="">Overall</option>${list(h=>(h.rating?.locations||[]).map(l=>[l.key,l.name])).map(o=>opt(o)).join('')}</optgroup><optgroup label="Single bosses: most used first">${list(h=>bossesOf(h).map(b=>[b.boss.key,b.boss.name])).map(o=>opt(o,'boss:')).join('')}</optgroup></select></label><label>Rarity<select id="tRarity">${copy('rarity')}</select></label><label>Faction<select id="tFaction">${copy('faction')}</select></label>`;
  $('tPick').addEventListener('change',renderTiers);
- $('tRows').addEventListener('click',e=>{let b=e.target.closest('button[data-id]');if(!b)return;selected=heroes.find(h=>h.id==b.dataset.id);document.querySelector('#tabs [data-view=all]').click();detail(selected);
-  $('detail').insertAdjacentHTML('afterbegin','<button class="primary" id="tBack" style="margin-bottom:10px">← Back to Tier List</button>');$('tBack').onclick=()=>{document.querySelector('#tabs [data-view=tiers]').click();document.querySelector(`#tRows [data-id="${b.dataset.id}"]`)?.scrollIntoView({block:'center'});};
-  $('detail').scrollIntoView({block:'start'});});
+ $('detail').addEventListener('click',e=>{const b=e.target.closest('[data-boss],[data-tier],[data-f],[data-fx]');if(!b||!selected)return;const id=selected.id,d=b.dataset;
+  go(()=>d.boss?openTiers('boss:'+d.boss,id):d.tier!==undefined?openTiers(d.tier,id):openFilter(d.f?JSON.parse(d.f):{},d.fx?[d.fx]:[]));});
+ document.addEventListener('click',e=>{if(e.target.closest('.backBtn')&&step>0)history.back();});
+ try{history.scrollRestoration='manual';}catch(e){}
+ history.replaceState({step:0},'');
+ window.addEventListener('popstate',e=>{const n=e.state?.step??0;stops[step]=snap();step=n;document.body.classList.toggle('canback',n>0);if(stops[n])restore(stops[n]);});
+ $('tRows').addEventListener('click',e=>{let b=e.target.closest('button[data-id]');if(!b)return;go(()=>openHero(b.dataset.id));});
 }
+/* ---- Links and Back: every link remembers the page it left, so Back (button or phone) returns there ---- */
+let step=0,stops=[];
+const FIELDS=()=>[...document.querySelectorAll('main .controls select,main .controls input,#fpanel select,#fpanel input,#tPick select')];
+const snap=()=>({view,id:selected?.id,fx:[...fx],vals:FIELDS().map(x=>[x.id,x.value]),y:scrollY,ly:$('list').scrollTop,open:[...document.querySelectorAll('#tRows details')].map(d=>d.open),here:document.querySelector('#tRows .here')?.dataset.id});
+function restore(p){p.vals.forEach(([i,v])=>{$(i).value=v;});fx=[...p.fx];selected=heroes.find(h=>h.id===p.id)||null;
+ setView(p.view);if(p.view==='tiers'){renderTiers();document.querySelectorAll('#tRows details').forEach((d,i)=>{d.open=!!p.open[i];});if(p.here)document.querySelector(`#tRows [data-id="${p.here}"]`)?.classList.add('here');}
+ if(selected)detail(selected);else $('detail').innerHTML='<div class="empty">Choose a champion to view skills, stats, aura and books.</div>';
+ requestAnimationFrame(()=>{$('list').scrollTop=p.ly;scrollTo(0,p.y);});}
+function go(open){stops[step]=snap();stops.length=step+1;step++;history.pushState({step},'');document.body.classList.add('canback');open();}
+function setView(v){view=v;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active',x.dataset.view===v));showTiers(v==='tiers');if(v!=='tiers')render();}
+function openHero(id){selected=heroes.find(h=>h.id==id);setView('all');detail(selected);$('detail').scrollIntoView({block:'start'});}
+function openTiers(where,id){$('tWhere').value=where;$('tRarity').value='';$('tFaction').value='';setView('tiers');renderTiers();
+ const c=document.querySelector(`#tRows [data-id="${id}"]`);if(c){c.closest('details').open=true;c.classList.add('here');c.scrollIntoView({block:'center'});}}
+function clearAll(){fx=[];['search','rarity','faction','affinity','category'].forEach(i=>$(i).value='');$('fpanel').querySelectorAll('select,input').forEach(x=>x.value='');}
+function openFilter(f,effects){clearAll();Object.entries(f).forEach(([k,v])=>{$(k).value=v;});fx=[...effects];setView('all');$('list').scrollTop=0;$('fchips').scrollIntoView({block:'start'});if(!$('fchips').innerHTML)$('count').scrollIntoView({block:'start'});}
+const link=(f,html,cls='chip')=>`<button type="button" class="${cls}" data-f="${esc(JSON.stringify(f))}">${html}</button>`;
+let effectIndex=null;
+const linkEffects=text=>{if(!effectIndex)effectIndex=new Map([...$('fEffect').options].filter(o=>o.value).map(o=>[o.value.toLowerCase(),o.value]));
+ return esc(text).replace(/\[([^\[\]]+)\]/g,(m,n)=>{const k=effectIndex.get(n.toLowerCase());return k?`[<button type="button" class="fxl" data-fx="${esc(k)}">${n}</button>]`:m;});};
 function showTiers(on){document.querySelector('main').classList.toggle('tiering',on);$('tierView').hidden=!on;if(on&&!$('tRows').innerHTML)renderTiers();}
 function renderTiers(){
  const w=fv('tWhere'),pool=heroes.filter(h=>(!fv('tRarity')||rarity(h)===fv('tRarity'))&&(!fv('tFaction')||faction(h)===fv('tFaction')));
@@ -246,10 +279,10 @@ function render(){let q=$('search').value.trim().toLowerCase(),r=$('rarity').val
  $('count').textContent=arr.length.toLocaleString()+' champions'+(view==='favorites'?' · Favorites':'')+(cat?' · '+cat.name:'');$('list').innerHTML=arr.map(h=>`<div class="hero ${selected?.id===h.id?'selected':''}" data-id="${h.id}"><img loading="lazy" src="${esc(img(h))}" onerror="this.style.visibility='hidden'"><div><div class="name">${esc(h.name)}</div><div class="sub">${esc(rarity(h))} · ${esc(affinity(h))} · ${esc(faction(h))}</div>${hitLine(h)}</div><span class="star" data-star="${h.id}" title="Favorite">${prefs.favorites.includes(h.id)?'★':'☆'}</span></div>`).join('')||'<div class="empty">No champions match those filters.</div>';
  $('list').querySelectorAll('.hero').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-star]'))return;selected=heroes.find(h=>h.id==el.dataset.id);render();detail(selected);});$('list').querySelectorAll('[data-star]').forEach(el=>el.onclick=e=>{e.stopPropagation();let id=Number(el.dataset.star);prefs.favorites=prefs.favorites.includes(id)?prefs.favorites.filter(x=>x!==id):[...prefs.favorites,id];save();render();});
 }
-function detail(h){if(!h)return;let st,statRows=()=>[['HP',st.hp],['ATK',st.atk],['DEF',st.def],['SPD',st.spd],['Crit Rate',st.crit_rate,'%'],['Crit DMG',st.crit_dmg,'%'],['RES',st.res],['ACC',st.acc]];let statGrid=x=>{st=x?.max||x?.base||{};return statRows().map(([k,v,u=''])=>`<div class="stat"><b>${esc(k)}</b><span>${v==null?'—':Number(v).toLocaleString()+u}</span></div>`).join('');};
+function detail(h){if(!h)return;let st,statRows=()=>STATS.map(([k,n])=>[n,st[k],/^crit/.test(k)?'%':'',k]);let statGrid=x=>{st=x?.max||x?.base||{};return statRows().map(([n,v,u,k])=>link({fSort:k},`<b>${esc(n)}</b><span>${v==null?'—':Number(v).toLocaleString()+u}</span>`,'stat')).join('');};
  let aura=h.aura?.text?h.aura.text:h.aura?`${h.aura.name||'Aura'}: ${h.aura.value??''}${h.aura.stat?' '+h.aura.stat:''}${h.aura.condition?' · '+h.aura.condition:''}`:'No aura listed';
- let skills=(h.skills||[]).map(s=>`<div class="skill"><div class="skillTitle">${esc(s.slot||'Skill')} — ${esc(s.name||'')} ${s.passive?'(Passive)':''}${h.forms?.length>1&&s.form?' · Form '+esc(s.form):''}</div><div class="sub">Cooldown: ${s.cooldown_booked??s.cooldown??'—'}${s.cooldown!=null?' turns':''}</div><p>${esc(s.description||'')}</p>${s.books_summary?.length?`<div class="sub">Books: ${esc(s.books_summary.join(' · '))}</div>`:''}</div>`).join('');
- let favorite=prefs.favorites.includes(h.id);$('detail').innerHTML=`<div class="detailHead">${img(h)?`<img src="${esc(img(h))}" onerror="this.style.display='none'">`:''}<div><h2>${esc(h.name)}</h2><div class="chips"><span class="chip">${esc(rarity(h))}</span><span class="chip">${esc(affinity(h))}</span><span class="chip">${esc(faction(h))}</span><span class="chip">${esc(val(h.role))}</span></div><div class="sub">${esc(h.slug||'')}</div></div></div><div class="actions"><button id="favBtn">${favorite?'★ Remove favorite':'☆ Add favorite'}</button><button id="addCurrent">＋ Add to category</button></div><div class="section"><h3>Max-level base stats</h3>${h.forms?.length>1?h.forms.map(f=>`<p><b>Form ${esc(f.form)} · ${esc(val(f.role))}</b></p><div class="stats">${statGrid(f.stats)}</div>`).join(''):`<div class="stats">${statGrid(h.stats)}</div>`}</div><div class="section"><h3>Aura</h3><p>${esc(aura)}</p></div><div class="section"><h3>Skills & book upgrades</h3>${skills||'<p>No skill details in this record.</p>'}</div>${h.tags?.length?`<div class="section"><h3>Tags / abilities</h3><div class="chips">${h.tags.map(t=>`<span class="chip">${esc(val(t))}</span>`).join('')}</div></div>`:''}${h.hellhades?`<div class="hhbox"><h3>HellHades Guide Data</h3><div class="hhgrid"><div class="hhitem"><b>Overall rating</b>${esc(h.hellhades.overallRating||'Not listed')}</div><div class="hhitem"><b>Book value</b>${esc(h.hellhades.bookValue||'Not listed')}</div><div class="hhitem"><b>Book priority</b>${esc((h.hellhades.bookPriority||[]).join(', ')||'Not listed')}</div><div class="hhitem"><b>Profile updated</b>${esc(h.hellhades.lastUpdated||'Unknown')}</div></div><p>${esc(h.hellhades.overview||'')}</p><div class="section"><h3>Recommended PVE build</h3><p><b>Stats:</b> ${esc((h.hellhades.pveStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pveSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Recommended PVP build</h3><p><b>Stats:</b> ${esc((h.hellhades.pvpStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pvpSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Content notes</h3><ul>${(h.hellhades.useNotes||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="sub">${esc(h.hellhades.dungeonRatingsNote||'')}</p></div><p class="hhsource">Source: <a href="${esc(h.hellhades.url)}" target="_blank" rel="noopener">HellHades champion guide</a>. Ratings and recommendations are HellHades data, separate from the base game data.</p></div>`:''}${h.rating?`<div class="section"><h3>Community rating</h3><p>${esc(h.rating.tier||'')} · ${esc(h.rating.score??'')} / 100 overall</p><div class="stats">${(h.rating.locations||[]).map(l=>`<div class="stat"><b>${esc(l.name)}</b><span>${esc(l.tier)} · ${esc(l.score)}</span></div>`).join('')}</div></div>`:''}${bossesOf(h).length?`<div class="section"><h3>Most used against</h3><div class="chips">${bossesOf(h).map(b=>`<span class="chip">${esc(b.boss.name)} #${esc(b.rank)}</span>`).join('')}</div></div>`:''}`;
+ let skills=(h.skills||[]).map(s=>`<div class="skill"><div class="skillTitle">${esc(s.slot||'Skill')} — ${esc(s.name||'')} ${s.passive?'(Passive)':''}${h.forms?.length>1&&s.form?' · Form '+esc(s.form):''}</div><div class="sub">Cooldown: ${s.cooldown_booked??s.cooldown??'—'}${s.cooldown!=null?' turns':''}</div><p>${linkEffects(s.description||'')}</p>${s.books_summary?.length?`<div class="sub">Books: ${esc(s.books_summary.join(' · '))}</div>`:''}</div>`).join('');
+ let favorite=prefs.favorites.includes(h.id);$('detail').innerHTML=`<button class="primary backBtn" type="button">← Back</button><div class="detailHead">${img(h)?`<img src="${esc(img(h))}" onerror="this.style.display='none'">`:''}<div><h2>${esc(h.name)}</h2><div class="chips">${link({rarity:rarity(h)},esc(rarity(h)))}${link({affinity:affinity(h)},esc(affinity(h)))}${link({faction:faction(h)},esc(faction(h)))}${link({fRole:val(h.role)},esc(val(h.role)))}</div><div class="sub">${esc(h.slug||'')}</div></div></div><div class="actions"><button id="favBtn">${favorite?'★ Remove favorite':'☆ Add favorite'}</button><button id="addCurrent">＋ Add to category</button></div><div class="section"><p class="tnote">Tap anything outlined or underlined to see the champions it links to.</p><h3>Max-level base stats</h3>${h.forms?.length>1?h.forms.map(f=>`<p><b>Form ${esc(f.form)} · ${esc(val(f.role))}</b></p><div class="stats">${statGrid(f.stats)}</div>`).join(''):`<div class="stats">${statGrid(h.stats)}</div>`}</div><div class="section"><h3>Aura</h3>${h.aura?.parts?.length?link({fAura:h.aura.parts[0].stat?.key||'',fArea:h.aura.parts[0].area?.key||''},esc(aura)):`<p>${esc(aura)}</p>`}</div><div class="section"><h3>Skills & book upgrades</h3>${skills||'<p>No skill details in this record.</p>'}</div>${h.tags?.length?`<div class="section"><h3>Tags / abilities</h3><div class="chips">${h.tags.map(t=>link({fTag:t.key},esc(val(t)))).join('')}</div></div>`:''}${h.hellhades?`<div class="hhbox"><h3>HellHades Guide Data</h3><div class="hhgrid"><div class="hhitem"><b>Overall rating</b>${esc(h.hellhades.overallRating||'Not listed')}</div><div class="hhitem"><b>Book value</b>${esc(h.hellhades.bookValue||'Not listed')}</div><div class="hhitem"><b>Book priority</b>${esc((h.hellhades.bookPriority||[]).join(', ')||'Not listed')}</div><div class="hhitem"><b>Profile updated</b>${esc(h.hellhades.lastUpdated||'Unknown')}</div></div><p>${esc(h.hellhades.overview||'')}</p><div class="section"><h3>Recommended PVE build</h3><p><b>Stats:</b> ${esc((h.hellhades.pveStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pveSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Recommended PVP build</h3><p><b>Stats:</b> ${esc((h.hellhades.pvpStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pvpSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Content notes</h3><ul>${(h.hellhades.useNotes||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="sub">${esc(h.hellhades.dungeonRatingsNote||'')}</p></div><p class="hhsource">Source: <a href="${esc(h.hellhades.url)}" target="_blank" rel="noopener">HellHades champion guide</a>. Ratings and recommendations are HellHades data, separate from the base game data.</p></div>`:''}${h.rating?`<div class="section"><h3>Community rating</h3><p><button type="button" class="chip" data-tier="">Overall: ${esc(h.rating.tier||'')} · ${esc(h.rating.score??'')} / 100</button></p><div class="stats">${(h.rating.locations||[]).map(l=>`<button type="button" class="stat" data-tier="${esc(l.key)}"><b>${esc(l.name)}</b><span>${esc(l.tier)} · ${esc(l.score)}</span></button>`).join('')}</div></div>`:''}${bossesOf(h).length?`<div class="section"><h3>Most used against these bosses</h3><p class="tnote">Tap a boss to see its top champions.</p><div class="chips">${bossesOf(h).map(b=>`<button class="bossBtn" data-boss="${esc(b.boss.key)}">${esc(b.boss.name)} #${esc(b.rank)} ›</button>`).join('')}</div></div>`:''}`;
  $('favBtn').onclick=()=>{prefs.favorites=favorite?prefs.favorites.filter(x=>x!==h.id):[...prefs.favorites,h.id];save();render();detail(h);};$('addCurrent').onclick=()=>$('addCat').click();
 }
 try{init();}catch(e){$('count').textContent='Archive error: '+e.message;$('list').innerHTML='<div class="empty">The archive could not start. '+esc(e.message)+'</div>';}

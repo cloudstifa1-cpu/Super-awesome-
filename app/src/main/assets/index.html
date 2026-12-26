@@ -57,12 +57,34 @@ button.primary{background:linear-gradient(135deg,#76000e,#c00018);border-color:#
 footer{color:var(--muted);font-size:12px;padding:16px 2px}
 a{color:#ff7188}a:hover{color:#ffb0bd}
 @media(max-width:760px){.layout{grid-template-columns:1fr}.list{max-height:38vh}.controls{grid-template-columns:1fr 1fr}.detail{min-height:200px}.stats{grid-template-columns:repeat(4,1fr)}}
+.filterBtn{width:100%;margin-bottom:8px;font-weight:700}
+.fpanel{background:#0b0b0b;border:1px solid #6a2a34;border-radius:10px;padding:12px;margin-bottom:10px}
+.fpanel[hidden]{display:none}
+.fpanel h3{margin:14px 0 6px;font-size:16px;color:#fff}
+.fpanel h3:first-child{margin-top:0}
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fgrid label{display:block;font-size:13px;color:#f5f5f5}
+.fgrid select,.fgrid input{width:100%;margin-top:3px}
+.fgrid .wide{grid-column:1/-1}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.fchips:empty{display:none}
+.fchips button{padding:7px 10px;font-size:13px;background:#2a1218;border-color:#a8606e;color:#fff}
+.hit{font-size:12px;color:#fff}
+@media(min-width:761px){.fgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style></head><body>
 <header><h1>RAID Champion Archive</h1><p>Offline champion reference · Search skills, auras, factions, effects and HellHades builds</p></header>
 <main class="wrap">
 <div class="controls"><input id="search" placeholder="Search champions, skills, buffs, debuffs…"><select id="rarity"><option value="">All rarities</option><option>Mythical</option><option>Legendary</option><option>Epic</option><option>Rare</option><option>Uncommon</option><option>Common</option></select><select id="faction"><option value="">All factions</option></select><select id="affinity"><option value="">All affinities</option><option>Magic</option><option>Spirit</option><option>Force</option><option>Void</option></select></div>
 <div class="tabs" id="tabs"><button class="active" data-view="all">All Champions</button><button data-view="favorites">★ Favorites</button></div>
 <div class="controls"><select id="category"><option value="">Choose a team/category</option></select><button class="primary" id="newCat">＋ New category / team</button><button id="addCat">Add selected champion to category</button><button id="manageCat">Rename / delete category</button></div>
+<button class="primary filterBtn" id="filterBtn" aria-expanded="false">Filters</button>
+<div class="fchips" id="fchips"></div>
+<section class="fpanel" id="fpanel" hidden>
+<h3>Skill</h3><div class="fgrid" id="fSkill"></div>
+<h3>Champion</h3><div class="fgrid" id="fChamp"></div>
+<h3>Stats at least (level 60, no gear)</h3><div class="fgrid" id="fStats"></div>
+<div class="actions"><button class="primary" id="fShow">Show champions</button><button id="fClear">Clear everything</button></div>
+</section>
 <div class="count" id="count">Loading champions…</div>
 <div class="layout"><section class="list" id="list"><div class="empty">Loading champion list…</div></section><article class="detail" id="detail"><div class="empty">Choose a champion to view skills, stats, aura and books.</div></article></div>
 <footer>Champion data and HellHades guide notes embedded in this file. Searching and saved lists work offline. Portraits and skill icons may require internet. Data source: <a href="https://minislop.studio" target="_blank" rel="noopener">minislop.studio</a>. Game data snapshot: <span id="date"></span> · HellHades profiles checked: 2026-12-26.</footer>
@@ -83,22 +105,111 @@ function init(){
  catch(e){$('count').textContent='Could not read champion data: '+e.message;$('list').innerHTML='<div class="empty">The embedded champion data could not be opened.</div>';return;}
  $('date').textContent=DB.meta?.data?.snapshot_date||DB.generated_at||'Unknown';
  [...new Set(heroes.map(faction).filter(Boolean))].sort().forEach(x=>$('faction').add(new Option(x,x)));
- $('count').textContent=heroes.length.toLocaleString()+' champions loaded';renderCats();render();
+ $('count').textContent=heroes.length.toLocaleString()+' champions loaded';setupFilters();renderCats();render();
  $('search').addEventListener('input',render);['rarity','faction','affinity','category'].forEach(id=>$(id).addEventListener('change',render));
  $('tabs').addEventListener('click',e=>{let b=e.target.closest('button[data-view]');if(!b)return;view=b.dataset.view;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active',x===b));render();});
  $('newCat').onclick=()=>{let n=prompt('Name this category or team:');if(!n||!n.trim())return;if(prefs.categories.some(c=>c.name.toLowerCase()===n.trim().toLowerCase()))return alert('That category already exists.');prefs.categories.push({id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),name:n.trim(),ids:[]});save();renderCats();$('category').value=prefs.categories[prefs.categories.length-1].id;render();};
  $('addCat').onclick=()=>{let c=prefs.categories.find(x=>x.id===$('category').value);if(!selected)return alert('Choose a champion first.');if(!c)return alert('Create or choose a category first.');if(!c.ids.includes(selected.id))c.ids.push(selected.id);save();renderCats();alert(selected.name+' added to '+c.name+'.');};
  $('manageCat').onclick=()=>{let c=prefs.categories.find(x=>x.id===$('category').value);if(!c)return alert('Choose a category first.');let action=prompt('Type R to rename or D to delete “'+c.name+'”.');if(!action)return;if(action.toLowerCase()==='r'){let n=prompt('New category name:',c.name);if(n&&n.trim())c.name=n.trim();}else if(action.toLowerCase()==='d'){if(!confirm('Delete category '+c.name+'?'))return;prefs.categories=prefs.categories.filter(x=>x.id!==c.id);$('category').value='';}save();renderCats();render();};
 }
+/* ---- Full filter ---- */
+const TIERS=['SS','S','A','B','C','D','E'], STATS=[['hp','HP'],['atk','ATK'],['def','DEF'],['spd','SPD'],['crit_rate','Crit Rate'],['crit_dmg','Crit DMG'],['res','RES'],['acc','ACC']];
+const KINDS={turn_meter:e=>/\+/.test(e.kind.name)?'Fill Turn Meter':'Reduce Turn Meter',cooldowns:()=>'Reset / reduce cooldowns',increase_cooldowns:()=>'Increase enemy cooldowns'};
+const HIDDEN=new Set(['damage','buff','debuff']);
+const expand=q=>q.toLowerCase().replace(/\bdec\b/g,'decrease').replace(/\binc\b/g,'increase').replace(/\btm\b/g,'turn meter').trim();
+const attackType=s=>{let d=s.description||'',dmg=(s.effects||[]).filter(e=>e.kind?.key==='damage'),a=[];
+ if(/(^|[.\n]\s*)attacks? all enemies/i.test(d))a.push('aoe');else if(dmg.some(e=>e.target?.key==='enemies'))a.push('sometimes');
+ if(/attacks? (1|one|an|the target) ?(enemy)?/i.test(d))a.push('single');
+ if(/attacks?[^.]*\brandom/i.test(d))a.push('random');
+ if(!dmg.length&&!a.length)a.push('none');return a;};
+const effectNames=e=>{let k=e.kind?.key||'',n=[];
+ (e.statuses||[]).forEach(z=>{let x=val(z);if(!x||/^effect \d+$/.test(x))return;n.push(x);let b=x.replace(/ [\d.]+%$/,'');if(b!==x)n.push(b);});
+ if(!HIDDEN.has(k)&&k&&!k.startsWith('kind_'))n.push(KINDS[k]?KINDS[k](e):e.kind.name);return n;};
+const cache=new Map();
+function info(h){let c=cache.get(h.id);if(c)return c;
+ const skills=(h.skills||[]).map(s=>{let atk=attackType(s),eff=(s.effects||[]).map(e=>({n:effectNames(e),t:e.target?.key||'',c:e.chance_booked??e.chance??100,dmg:e.kind?.key==='damage'}));
+  let m=(s.multipliers||[]).filter(x=>x.effect==='damage');
+  return {s,slots:[s.slot||'none',...(s.passive?['passive']:[])],atk,eff,cd:s.cooldown_booked??s.cooldown,hits:Math.max(0,...(s.effects||[]).filter(e=>e.kind?.key==='damage').map(e=>e.hits||1)),scale:new Set(m.flatMap(x=>x.stats||[])),
+   txt:[s.name,s.description,...eff.flatMap(e=>e.n),atk.includes('aoe')?'aoe attack':''].join(' ').toLowerCase().replace(/[\[\]]/g,'')};});
+ c={skills,forms:h.forms?.length?h.forms:[{stats:h.stats,role:h.role}],
+  txt:[h.name,h.name_en,h.name_ru,...(h.aliases||[]),faction(h),affinity(h),rarity(h),val(h.role),...(h.tags||[]).map(val),h.aura?.text,...skills.map(x=>x.txt)].join(' ').toLowerCase()};
+ cache.set(h.id,c);return c;}
+let fx=[]; const fv=id=>$(id)?.value||'';
+const has=(txt,q,words)=>words?q.split(/[\s,]+/).filter(Boolean).every(w=>txt.includes(w)):q.split(',').map(x=>x.trim()).filter(Boolean).every(x=>txt.includes(x));
+const effOk=(x,n)=>x.eff.some(e=>(n?e.n.includes(n):e.n.length)&&(!fv('fLand')||e.t===fv('fLand'))&&(!fv('fChance')||e.c>=+fv('fChance')));
+const skillOn=()=>!!(fx.length||['fSlot','fAtk','fLand','fChance','fCd','fHits','fScale'].some(i=>fv(i)));
+function skillHits(h,q,words){ // null = champion fails; otherwise the skills that match
+ const base=info(h).skills.filter(x=>(!fv('fSlot')||x.slots.includes(fv('fSlot')))&&(!fv('fAtk')||x.atk.includes(fv('fAtk')))&&(!fv('fCd')||(!x.slots.includes('passive')&&(x.cd??0)<=+fv('fCd')))&&(!fv('fHits')||x.hits>=+fv('fHits'))&&(!fv('fScale')||x.scale.has(fv('fScale')))&&(!q||!fv('fSlot')||has(x.txt,q,words)));
+ const need=fx.length?fx:(fv('fLand')||fv('fChance')?['']:[]);
+ if(!need.length)return base.length?base:null;
+ if(fv('fMode')==='any'){let out=new Set();for(const n of need){let m=base.filter(x=>effOk(x,n));if(!m.length)return null;m.forEach(x=>out.add(x));}return [...out];}
+ let m=base.filter(x=>need.every(n=>effOk(x,n)));return m.length?m:null;}
+const tierOf=(h,w)=>w?(h.rating?.locations||[]).find(l=>l.key===w)?.tier:h.rating?.tier;
+function champOk(h){const c=info(h),v=fv;
+ if(v('fRole')&&!c.forms.some(f=>val(f.role)===v('fRole')))return false;
+ if(v('fTier')){let i=TIERS.indexOf(tierOf(h,v('fWhere')));if(i<0||i>TIERS.indexOf(v('fTier')))return false;}
+ if(v('fBoss')&&!(h.boss_teams?.bosses||[]).some(b=>b.boss.key===v('fBoss')))return false;
+ if(v('fGet')&&!(h.where_to_get?.tags||[]).some(t=>t.key===v('fGet')))return false;
+ if(v('fSet')&&!(h.auto_equip?.slots||[]).some(x=>val(x.set)===v('fSet')))return false;
+ if(v('fAura')||v('fArea')){if(!(h.aura?.parts||[]).some(p=>(!v('fAura')||p.stat?.key===v('fAura'))&&(!v('fArea')||p.area?.key===v('fArea'))))return false;}
+ const mins=STATS.filter(([k])=>v('fMin_'+k)!=='');
+ return !mins.length||c.forms.some(f=>mins.every(([k])=>(f.stats?.max?.[k]??-1)>=+v('fMin_'+k)));}
+function findHeroes(pre,q){q=expand(q);const go=(words,names)=>pre.filter(h=>{if(!champOk(h))return false;const c=info(h);
+  if(names)return h.name.toLowerCase().includes(q)&&(!skillOn()||skillHits(h,'',false));
+  if(q&&!fv('fSlot')&&!has(c.txt,q,words))return false;
+  return !skillOn()||!!skillHits(h,q,words);});
+ let a=go(false);if(!a.length&&q)a=go(true);if(!a.length&&q&&fv('fSlot'))a=go(false,true);
+ const o=fv('fSort');if(o==='name')a.sort((x,y)=>x.name.localeCompare(y.name));
+ else if(o==='tier')a.sort((x,y)=>{const w=fv('fWhere'),z=h=>(w?(h.rating?.locations||[]).find(l=>l.key===w)?.score:h.rating?.score)??-1;return z(y)-z(x);});
+ else if(o){const z=h=>Math.max(...info(h).forms.map(f=>f.stats?.max?.[o]??0));a.sort((x,y)=>z(y)-z(x));}
+ return a;}
+function hitLine(h){if(!skillOn())return '';let q=expand($('search').value),m=skillHits(h,q,false)||skillHits(h,q,true)||skillHits(h,'',false);return m?'<div class="hit">'+[...new Set(m.map(x=>esc((x.s.slot==='passive'?'Passive':x.s.slot||'Skill')+': '+x.s.name)))].slice(0,3).join(' · ')+'</div>':'';}
+function setupFilters(){
+ const uniq=(rows)=>[...new Map(rows.filter(r=>r[0]&&r[1]).map(r=>[r[0],r])).values()].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true}));
+ const sel=(id,label,opts,first='Any',cls='')=>`<label class="${cls}">${label}<select id="${id}"><option value="">${first}</option>${opts.map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('')}</select></label>`;
+ const groups={Buffs:new Set(),Debuffs:new Set(),'Other effects':new Set()};
+ heroes.forEach(h=>(h.skills||[]).forEach(s=>(s.effects||[]).forEach(e=>{let k=e.kind?.key,g=k==='buff'?'Buffs':k==='debuff'?'Debuffs':'Other effects';effectNames(e).forEach(n=>groups[g].add(n));})));
+ groups.Debuffs.forEach(n=>{groups['Other effects'].delete(n);});groups.Buffs.forEach(n=>{groups['Other effects'].delete(n);});
+ const strong=n=>{let all=[...groups.Buffs,...groups.Debuffs,...groups['Other effects']];return all.some(x=>x!==n&&x.replace(/ [\d.]+%$/,'')===n)?n+' (any strength)':n;};
+ $('fSkill').innerHTML=sel('fSlot','Which skill',[['A1','A1'],['A2','A2'],['A3','A3'],['A4','A4'],['A5','A5'],['A6','A6'],['passive','Passive'],['none','No slot listed']])
+  +sel('fAtk','Attack type',[['aoe','AoE: attacks all enemies'],['sometimes','Hits all enemies only sometimes'],['single','Attacks 1 enemy'],['random','Random targets'],['none','Does not attack']])
+  +`<label class="wide">Add a buff, debuff or effect<select id="fEffect"><option value="">Choose one (you can add several)</option>${Object.entries(groups).map(([g,x])=>`<optgroup label="${g}">${[...x].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(n=>`<option value="${esc(n)}">${esc(strong(n))}</option>`).join('')}</optgroup>`).join('')}</select></label>`
+  +sel('fLand','Effect lands on',[['enemies','All enemies'],['enemy','1 enemy'],['team','All allies'],['ally','1 ally'],['self','This champion']])
+  +sel('fChance','Chance, fully booked',[['25','25% or more'],['50','50% or more'],['75','75% or more'],['100','100%']])
+  +sel('fMode','When you add several',[['any','They can be in different skills']],'All in the same skill')
+  +sel('fCd','Cooldown, fully booked',[2,3,4,5,6].map(n=>[n,n+' turns or less']))
+  +sel('fHits','Number of hits',[2,3,4,5].map(n=>[n,n+' or more']))
+  +sel('fScale','Damage based on',[['ATK','ATK'],['DEF','DEF'],['HP','HP'],['SPD','SPD'],['RES','RES'],['ACC','ACC'],['TRG_HP','Enemy MAX HP']]);
+ const parts=heroes.flatMap(h=>h.aura?.parts||[]);
+ $('fChamp').innerHTML=sel('fRole','Role',uniq(heroes.map(h=>[val(h.role),val(h.role)])))
+  +sel('fWhere','Rated for',uniq(heroes.flatMap(h=>(h.rating?.locations||[]).map(l=>[l.key,l.name]))),'Overall')
+  +sel('fTier','Rating at least',TIERS.slice(0,6).map(t=>[t,t==='SS'?'SS':t+' or better']))
+  +sel('fBoss','Used in teams for',uniq(heroes.flatMap(h=>(h.boss_teams?.bosses||[]).map(b=>[b.boss.key,b.boss.name]))))
+  +sel('fAura','Aura gives',uniq(parts.map(p=>[p.stat?.key,p.stat?.name])))
+  +sel('fArea','Aura works in',uniq(parts.map(p=>[p.area?.key,p.area?.name])))
+  +sel('fGet','Where to get',uniq(heroes.flatMap(h=>(h.where_to_get?.tags||[]).map(t=>[t.key,t.name]))))
+  +sel('fSet','Game\'s auto-equip set',uniq(heroes.flatMap(h=>(h.auto_equip?.slots||[]).map(x=>[val(x.set),val(x.set)]))))
+  +sel('fSort','Sort by',[['name','Name A to Z'],['tier','Best rating'],...STATS.map(([k,n])=>[k,'Highest '+n])],'Normal order');
+ $('fStats').innerHTML=STATS.map(([k,n])=>`<label>${n}<input id="fMin_${k}" type="number" inputmode="numeric" min="0" placeholder="Any"></label>`).join('');
+ $('fpanel').addEventListener('input',e=>{if(e.target.id==='fEffect'){let n=e.target.value;if(n&&!fx.includes(n))fx.push(n);e.target.value='';}render();});
+ const open=o=>{$('fpanel').hidden=!o;$('filterBtn').setAttribute('aria-expanded',o);};
+ $('filterBtn').onclick=()=>open($('fpanel').hidden);
+ $('fShow').onclick=()=>{open(false);$('count').scrollIntoView({block:'start'});};
+ $('fClear').onclick=()=>{fx=[];['search','rarity','faction','affinity','category'].forEach(i=>$(i).value='');$('fpanel').querySelectorAll('select,input').forEach(x=>x.value='');render();};
+ $('fchips').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.fx!==undefined)fx=fx.filter(n=>n!==b.dataset.fx);else $(b.dataset.id).value='';render();});
+}
+function filterChips(n){let c=fx.map(x=>`<button data-fx="${esc(x)}">${esc(x)} ✕</button>`);
+ $('fpanel').querySelectorAll('select,input').forEach(x=>{if(!x.value||x.id==='fEffect')return;let label=x.closest('label').firstChild.textContent;c.push(`<button data-id="${x.id}">${esc(label)}: ${esc(x.tagName==='SELECT'?x.selectedOptions[0].text:x.value+'+')} ✕</button>`);});
+ $('fchips').innerHTML=c.join('');$('filterBtn').textContent=c.length?'Filters ('+c.length+' on)':'Filters';$('fShow').textContent='Show '+n.toLocaleString()+' champions';}
 function renderCats(){let s=$('category'),old=s.value;s.innerHTML='<option value="">Choose a team/category</option>'+prefs.categories.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');if(prefs.categories.some(c=>c.id===old))s.value=old;}
-function render(){let q=$('search').value.trim().toLowerCase(),r=$('rarity').value,f=$('faction').value,a=$('affinity').value,cid=$('category').value;let cat=prefs.categories.find(x=>x.id===cid);let arr=heroes.filter(h=>{if(view==='favorites'&&!prefs.favorites.includes(h.id))return false;if(cat&&!cat.ids.includes(h.id))return false;if(r&&rarity(h)!==r)return false;if(f&&faction(h)!==f)return false;if(a&&affinity(h)!==a)return false;if(q){let blob=[h.name,h.name_en,h.name_ru,...(h.aliases||[]),faction(h),affinity(h),rarity(h),...(h.tags||[]).map(val),...(h.skills||[]).flatMap(s=>[s.name,s.description,...(s.effects||[]).flatMap(e=>[val(e.kind),...(e.statuses||[]).map(val)])]),h.aura?.text].join(' ').toLowerCase();if(!blob.includes(q))return false;}return true;});
- $('count').textContent=arr.length.toLocaleString()+' champions'+(view==='favorites'?' · Favorites':'')+(cat?' · '+cat.name:'');$('list').innerHTML=arr.map(h=>`<div class="hero ${selected?.id===h.id?'selected':''}" data-id="${h.id}"><img loading="lazy" src="${esc(img(h))}" onerror="this.style.visibility='hidden'"><div><div class="name">${esc(h.name)}</div><div class="sub">${esc(rarity(h))} · ${esc(affinity(h))} · ${esc(faction(h))}</div></div><span class="star" data-star="${h.id}" title="Favorite">${prefs.favorites.includes(h.id)?'★':'☆'}</span></div>`).join('')||'<div class="empty">No champions match those filters.</div>';
+function render(){let q=$('search').value.trim().toLowerCase(),r=$('rarity').value,f=$('faction').value,a=$('affinity').value,cid=$('category').value;let cat=prefs.categories.find(x=>x.id===cid);let arr=heroes.filter(h=>{if(view==='favorites'&&!prefs.favorites.includes(h.id))return false;if(cat&&!cat.ids.includes(h.id))return false;if(r&&rarity(h)!==r)return false;if(f&&faction(h)!==f)return false;if(a&&affinity(h)!==a)return false;return true;});arr=findHeroes(arr,q);filterChips(arr.length);
+ $('count').textContent=arr.length.toLocaleString()+' champions'+(view==='favorites'?' · Favorites':'')+(cat?' · '+cat.name:'');$('list').innerHTML=arr.map(h=>`<div class="hero ${selected?.id===h.id?'selected':''}" data-id="${h.id}"><img loading="lazy" src="${esc(img(h))}" onerror="this.style.visibility='hidden'"><div><div class="name">${esc(h.name)}</div><div class="sub">${esc(rarity(h))} · ${esc(affinity(h))} · ${esc(faction(h))}</div>${hitLine(h)}</div><span class="star" data-star="${h.id}" title="Favorite">${prefs.favorites.includes(h.id)?'★':'☆'}</span></div>`).join('')||'<div class="empty">No champions match those filters.</div>';
  $('list').querySelectorAll('.hero').forEach(el=>el.onclick=e=>{if(e.target.closest('[data-star]'))return;selected=heroes.find(h=>h.id==el.dataset.id);render();detail(selected);});$('list').querySelectorAll('[data-star]').forEach(el=>el.onclick=e=>{e.stopPropagation();let id=Number(el.dataset.star);prefs.favorites=prefs.favorites.includes(id)?prefs.favorites.filter(x=>x!==id):[...prefs.favorites,id];save();render();});
 }
-function detail(h){if(!h)return;let st=h.stats?.max||h.stats?.base||{};let stats=[['HP',st.hp],['ATK',st.atk],['DEF',st.def],['SPD',st.spd],['Crit Rate',st.crit_rate,'%'],['Crit DMG',st.crit_dmg,'%'],['RES',st.res],['ACC',st.acc]];
+function detail(h){if(!h)return;let st,statRows=()=>[['HP',st.hp],['ATK',st.atk],['DEF',st.def],['SPD',st.spd],['Crit Rate',st.crit_rate,'%'],['Crit DMG',st.crit_dmg,'%'],['RES',st.res],['ACC',st.acc]];let statGrid=x=>{st=x?.max||x?.base||{};return statRows().map(([k,v,u=''])=>`<div class="stat"><b>${esc(k)}</b><span>${v==null?'—':Number(v).toLocaleString()+u}</span></div>`).join('');};
  let aura=h.aura?.text?h.aura.text:h.aura?`${h.aura.name||'Aura'}: ${h.aura.value??''}${h.aura.stat?' '+h.aura.stat:''}${h.aura.condition?' · '+h.aura.condition:''}`:'No aura listed';
- let skills=(h.skills||[]).map(s=>`<div class="skill"><div class="skillTitle">${esc(s.slot||'Skill')} — ${esc(s.name||'')} ${s.passive?'(Passive)':''}</div><div class="sub">Cooldown: ${s.cooldown_booked??s.cooldown??'—'}${s.cooldown!=null?' turns':''}</div><p>${esc(s.description||'')}</p>${s.books_summary?.length?`<div class="sub">Books: ${esc(s.books_summary.join(' · '))}</div>`:''}</div>`).join('');
- let favorite=prefs.favorites.includes(h.id);$('detail').innerHTML=`<div class="detailHead">${img(h)?`<img src="${esc(img(h))}" onerror="this.style.display='none'">`:''}<div><h2>${esc(h.name)}</h2><div class="chips"><span class="chip">${esc(rarity(h))}</span><span class="chip">${esc(affinity(h))}</span><span class="chip">${esc(faction(h))}</span><span class="chip">${esc(val(h.role))}</span></div><div class="sub">${esc(h.slug||'')}</div></div></div><div class="actions"><button id="favBtn">${favorite?'★ Remove favorite':'☆ Add favorite'}</button><button id="addCurrent">＋ Add to category</button></div><div class="section"><h3>Max-level base stats</h3><div class="stats">${stats.map(([k,v,u=''])=>`<div class="stat"><b>${esc(k)}</b><span>${v==null?'—':Number(v).toLocaleString()+u}</span></div>`).join('')}</div></div><div class="section"><h3>Aura</h3><p>${esc(aura)}</p></div><div class="section"><h3>Skills & book upgrades</h3>${skills||'<p>No skill details in this record.</p>'}</div>${h.tags?.length?`<div class="section"><h3>Tags / abilities</h3><div class="chips">${h.tags.map(t=>`<span class="chip">${esc(val(t))}</span>`).join('')}</div></div>`:''}${h.hellhades?`<div class="hhbox"><h3>HellHades Guide Data</h3><div class="hhgrid"><div class="hhitem"><b>Overall rating</b>${esc(h.hellhades.overallRating||'Not listed')}</div><div class="hhitem"><b>Book value</b>${esc(h.hellhades.bookValue||'Not listed')}</div><div class="hhitem"><b>Book priority</b>${esc((h.hellhades.bookPriority||[]).join(', ')||'Not listed')}</div><div class="hhitem"><b>Profile updated</b>${esc(h.hellhades.lastUpdated||'Unknown')}</div></div><p>${esc(h.hellhades.overview||'')}</p><div class="section"><h3>Recommended PVE build</h3><p><b>Stats:</b> ${esc((h.hellhades.pveStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pveSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Recommended PVP build</h3><p><b>Stats:</b> ${esc((h.hellhades.pvpStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pvpSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Content notes</h3><ul>${(h.hellhades.useNotes||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="sub">${esc(h.hellhades.dungeonRatingsNote||'')}</p></div><p class="hhsource">Source: <a href="${esc(h.hellhades.url)}" target="_blank" rel="noopener">HellHades champion guide</a>. Ratings and recommendations are HellHades data, separate from the base game data.</p></div>`:''}${h.rating?`<div class="section"><h3>Community rating</h3><p>${esc(h.rating.tier||'')} · ${esc(h.rating.score??'')} / 100</p></div>`:''}`;
+ let skills=(h.skills||[]).map(s=>`<div class="skill"><div class="skillTitle">${esc(s.slot||'Skill')} — ${esc(s.name||'')} ${s.passive?'(Passive)':''}${h.forms?.length>1&&s.form?' · Form '+esc(s.form):''}</div><div class="sub">Cooldown: ${s.cooldown_booked??s.cooldown??'—'}${s.cooldown!=null?' turns':''}</div><p>${esc(s.description||'')}</p>${s.books_summary?.length?`<div class="sub">Books: ${esc(s.books_summary.join(' · '))}</div>`:''}</div>`).join('');
+ let favorite=prefs.favorites.includes(h.id);$('detail').innerHTML=`<div class="detailHead">${img(h)?`<img src="${esc(img(h))}" onerror="this.style.display='none'">`:''}<div><h2>${esc(h.name)}</h2><div class="chips"><span class="chip">${esc(rarity(h))}</span><span class="chip">${esc(affinity(h))}</span><span class="chip">${esc(faction(h))}</span><span class="chip">${esc(val(h.role))}</span></div><div class="sub">${esc(h.slug||'')}</div></div></div><div class="actions"><button id="favBtn">${favorite?'★ Remove favorite':'☆ Add favorite'}</button><button id="addCurrent">＋ Add to category</button></div><div class="section"><h3>Max-level base stats</h3>${h.forms?.length>1?h.forms.map(f=>`<p><b>Form ${esc(f.form)} · ${esc(val(f.role))}</b></p><div class="stats">${statGrid(f.stats)}</div>`).join(''):`<div class="stats">${statGrid(h.stats)}</div>`}</div><div class="section"><h3>Aura</h3><p>${esc(aura)}</p></div><div class="section"><h3>Skills & book upgrades</h3>${skills||'<p>No skill details in this record.</p>'}</div>${h.tags?.length?`<div class="section"><h3>Tags / abilities</h3><div class="chips">${h.tags.map(t=>`<span class="chip">${esc(val(t))}</span>`).join('')}</div></div>`:''}${h.hellhades?`<div class="hhbox"><h3>HellHades Guide Data</h3><div class="hhgrid"><div class="hhitem"><b>Overall rating</b>${esc(h.hellhades.overallRating||'Not listed')}</div><div class="hhitem"><b>Book value</b>${esc(h.hellhades.bookValue||'Not listed')}</div><div class="hhitem"><b>Book priority</b>${esc((h.hellhades.bookPriority||[]).join(', ')||'Not listed')}</div><div class="hhitem"><b>Profile updated</b>${esc(h.hellhades.lastUpdated||'Unknown')}</div></div><p>${esc(h.hellhades.overview||'')}</p><div class="section"><h3>Recommended PVE build</h3><p><b>Stats:</b> ${esc((h.hellhades.pveStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pveSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Recommended PVP build</h3><p><b>Stats:</b> ${esc((h.hellhades.pvpStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pvpSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Content notes</h3><ul>${(h.hellhades.useNotes||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="sub">${esc(h.hellhades.dungeonRatingsNote||'')}</p></div><p class="hhsource">Source: <a href="${esc(h.hellhades.url)}" target="_blank" rel="noopener">HellHades champion guide</a>. Ratings and recommendations are HellHades data, separate from the base game data.</p></div>`:''}${h.rating?`<div class="section"><h3>Community rating</h3><p>${esc(h.rating.tier||'')} · ${esc(h.rating.score??'')} / 100</p></div>`:''}`;
  $('favBtn').onclick=()=>{prefs.favorites=favorite?prefs.favorites.filter(x=>x!==h.id):[...prefs.favorites,h.id];save();render();detail(h);};$('addCurrent').onclick=()=>$('addCat').click();
 }
 try{init();}catch(e){$('count').textContent='Archive error: '+e.message;$('list').innerHTML='<div class="empty">The archive could not start. '+esc(e.message)+'</div>';}

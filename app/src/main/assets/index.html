@@ -82,6 +82,16 @@ main.tiering .controls,main.tiering .filterBtn,main.tiering .fchips,main.tiering
 .tierList img{width:34px;height:34px;border-radius:6px;object-fit:cover;flex:none}
 .tierList small{display:block;font-size:12px;color:#f0f0f0}
 html{overflow-anchor:none}
+main.abilities .hhlinks{display:none}
+.abFind{display:block;color:#fff;font-size:14px}.abFind input{width:100%;margin-top:4px}
+.abGroup{margin:16px 0 8px;font-size:18px;color:#fff}
+.ability,.abMore{border:1px solid #6a6a6a;border-radius:9px;margin:8px 0;background:#0d0d0d;color:#fff}
+.ability>summary{cursor:pointer;padding:12px;font-size:17px;font-weight:700}
+.abMore>summary{cursor:pointer;padding:10px 12px;font-size:14px;font-weight:600}
+.abBody{padding:0 12px 10px;font-size:15px}.abBody h4{margin:12px 0 4px;font-size:15px;color:#ffe0a3}
+.abBody p{margin:4px 0}.abBody ul{margin:4px 0;padding-left:20px}.abBody li{margin:5px 0}
+.abBody .abFull{white-space:pre-wrap;padding:0 12px 10px}
+.mean{padding:8px 12px;border-top:1px solid #4a4a4a}.mean b{color:#ffe0a3}.skill .mean p{color:#fff}
 .backBtn{display:none;margin-bottom:10px}
 body.canback .backBtn{display:inline-block}
 button.chip{border-color:#a8606e;color:#fff;padding:8px 11px;border-radius:7px;font-size:13px}
@@ -97,8 +107,9 @@ button.stat{text-align:left;border-color:#a8606e;width:100%}
 <header><h1>RAID Champion Archive</h1><p>Offline champion reference · Search skills, auras, factions, effects and HellHades builds</p></header>
 <main class="wrap">
 <div class="controls"><input id="search" placeholder="Search champions, skills, buffs, debuffs…"><select id="rarity"><option value="">All rarities</option><option>Mythical</option><option>Legendary</option><option>Epic</option><option>Rare</option><option>Uncommon</option><option>Common</option></select><select id="faction"><option value="">All factions</option></select><select id="affinity"><option value="">All affinities</option><option>Magic</option><option>Spirit</option><option>Force</option><option>Void</option></select></div>
-<div class="tabs" id="tabs"><button class="active" data-view="all">All Champions</button><button data-view="favorites">★ Favorites</button><button data-view="tiers">Tier List</button></div>
+<div class="tabs" id="tabs"><button class="active" data-view="all">All Champions</button><button data-view="favorites">★ Favorites</button><button data-view="tiers">Tier List</button><button data-view="abilities">Abilities</button></div>
 <div class="hhlinks"><a id="hhTier" href="https://hellhades.com/raid/tier-list/" target="_blank" rel="noopener">HellHades Champion Tier List</a><a id="hhDamage" href="https://hellhades.com/raid/damage-tier-list/" target="_blank" rel="noopener">HellHades Damage Tier List</a></div>
+<section id="abilityView" hidden><button class="primary backBtn" type="button">← Back</button><label class="abFind">Find an ability<input id="aSearch" placeholder="Try: stone skin"></label><p class="tnote">Tap an ability to see what it does and how to counter it.</p><div id="aRows"></div></section>
 <section id="tierView" hidden><button class="primary backBtn" type="button">← Back</button><div class="fgrid" id="tPick"></div><p class="tnote" id="tNote"></p><div id="tRows"></div></section>
 <div class="controls"><select id="category"><option value="">Choose a team/category</option></select><button class="primary" id="newCat">＋ New category / team</button><button id="addCat">Add selected champion to category</button><button id="manageCat">Rename / delete category</button></div>
 <button class="primary filterBtn" id="filterBtn" aria-expanded="false">Filters</button>
@@ -129,7 +140,7 @@ function init(){
  catch(e){$('count').textContent='Could not read champion data: '+e.message;$('list').innerHTML='<div class="empty">The embedded champion data could not be opened.</div>';return;}
  $('date').textContent=DB.meta?.data?.snapshot_date||DB.generated_at||'Unknown';
  [...new Set(heroes.map(faction).filter(Boolean))].sort().forEach(x=>$('faction').add(new Option(x,x)));
- $('count').textContent=heroes.length.toLocaleString()+' champions loaded';setupFilters();setupTiers();renderCats();render();
+ $('count').textContent=heroes.length.toLocaleString()+' champions loaded';setupFilters();setupTiers();setupAbilities();renderCats();render();
  $('search').addEventListener('input',render);['rarity','faction','affinity','category'].forEach(id=>$(id).addEventListener('change',render));
  $('tabs').addEventListener('click',e=>{let b=e.target.closest('button[data-view]');if(!b)return;setView(b.dataset.view);});
  $('newCat').onclick=()=>{let n=prompt('Name this category or team:');if(!n||!n.trim())return;if(prefs.categories.some(c=>c.name.toLowerCase()===n.trim().toLowerCase()))return alert('That category already exists.');prefs.categories.push({id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),name:n.trim(),ids:[]});save();renderCats();$('category').value=prefs.categories[prefs.categories.length-1].id;render();};
@@ -223,6 +234,129 @@ function setupFilters(){
  $('fClear').onclick=()=>{clearAll();render();};
  $('fchips').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.fx!==undefined)fx=fx.filter(n=>n!==b.dataset.fx);else $(b.dataset.id).value='';render();});
 }
+/* ---- Abilities: what each one does and how to counter it. Row: name, group, meaning, counter tips, filters that find counters ---- */
+const STRIP=['Remove buffs','Steal buffs','Shorten buffs','Block Buffs'],CLEAN=['Remove debuffs','Block Debuffs'],HOLD=['Remove debuffs','Block Debuffs','Intercept'];
+const stripTip='Remove it, steal it, or shorten it. Block Buffs placed first stops it going up.',cleanTip='Remove it, or put Block Debuffs up before it lands. High RES helps you resist it.',holdTip='Intercept or Block Debuffs put up first stops it. Remove it if it lands. High RES helps.';
+const statUp=(s,x)=>['Increase '+s,'Buffs',`Raises the champion's ${s}. The % in the skill shows how much.`,[stripTip,...(x?[`Decrease ${s} pushes it back down.`]:[])],[...(x?['Decrease '+s]:[]),...STRIP]];
+const statDown=s=>['Decrease '+s,'Debuffs',`Lowers the champion's ${s}. The % in the skill shows how much.`,[cleanTip,`Increase ${s} makes up for some of it.`],['Increase '+s,...CLEAN]];
+const ABILITIES=[
+['Stone Skin','Buffs','Turns the champion to stone. They take far less damage, get extra Stone Skin HP, and lose all debuffs except Bombs and HP Burn. No other debuff can land. Lowering their Turn Meter or MAX HP does nothing.',['Use HP Burn. It still lands, and it does 5 times the damage to a champion in Stone Skin.','Use Bombs. They still land and go through it.','Use a champion whose attack ignores Stone Skin (listed below).','Remove, steal or shorten it. This fails if the buff has a yellow border, which means it is protected.','Do not waste Stun, Decrease DEF or Turn Meter cuts on it. They will not work until it ends.'],['HP Burn','Bomb','Remove buffs','Steal buffs','Shorten buffs']],
+['Shield','Buffs','Adds a second health bar that takes the damage first. It ends when it is used up or runs out of turns.',['Use attacks that ignore Shield (listed below).',stripTip,"Hunter's Gaze lets damage go past it."],[...STRIP,"Hunter's Gaze"]],
+['Unkillable','Buffs','The champion cannot drop below 1 HP. Its turns cannot be extended.',['Use attacks that ignore Unkillable (listed below).',stripTip,'Place Heal Reduction while they sit at 1 HP, then finish them when it ends.',"Hunter's Gaze lets damage go past it."],[...STRIP,'Heal Reduction',"Hunter's Gaze"]],
+['Block Damage','Buffs','The champion takes no damage at all. Its turns cannot be extended.',['Use attacks that ignore Block Damage (listed below).',stripTip,'It does not stop debuffs, so land Decrease DEF and Weaken now and hit when it ends.',"Hunter's Gaze lets damage go past it."],[...STRIP,"Hunter's Gaze"]],
+['Block Debuffs','Buffs','No debuff can land on the champion. Instant effects like a Turn Meter cut still work.',[stripTip+' Then land your debuffs.','Lower their Turn Meter. This buff does not stop that.','Some skills ignore Block Debuffs (listed below).'],['Reduce Turn Meter',...STRIP]],
+['Ally Protection','Buffs','The caster takes 25% or 50% of the damage aimed at the protected ally.',['Use attacks that ignore Ally Protection (listed below).',stripTip,'Bring down the protector. They are soaking up extra damage.'],[...STRIP,"Hunter's Gaze"]],
+['Strengthen','Buffs','The champion takes 15% or 25% less damage.',[stripTip,'Weaken pushes the damage back up.','Use attacks that ignore Strengthen (listed below).'],['Weaken',...STRIP,"Hunter's Gaze"]],
+['Counterattack','Buffs','When hit, the champion strikes back with their A1 at 75% damage. They do this once per skill, even against many hits.',[stripTip,'Stun, Freeze or Sleep them so they cannot strike back.','Decrease ATK makes each strike back weaker if they hit with ATK.'],[...STRIP,'Stun','Freeze','Decrease ATK']],
+['Continuous Heal','Buffs','Heals 7.5% or 15% of MAX HP at the start of each of their turns.',['Heal Reduction 100% stops the healing.',stripTip],['Heal Reduction',...STRIP]],
+['Revive On Death','Buffs','If the champion dies, they come straight back with 30% HP and an empty Turn Meter.',['Remove or steal it before you kill them.','Block Revive stops them coming back.'],['Block Revive',...STRIP]],
+['Veil','Buffs','Enemies cannot pick this champion as a target. It ends when they use an active skill. Damage from attacks on everyone is cut by 7.5%.',['Hit them with attacks that strike all enemies.','Remove it. It cannot be stolen.','If the whole team is veiled, you can target anyone.','A few skills can target through it (listed below).'],['Remove buffs','Block Buffs']],
+['Perfect Veil','Buffs','Like Veil, but it stays on when they use skills. Damage from attacks on everyone is cut by 15%.',['Hit them with attacks that strike all enemies.','Remove it. It cannot be stolen.','If the whole team is veiled, you can target anyone.','A few skills can target through it (listed below).'],['Remove buffs','Block Buffs']],
+['Reflect Damage','Buffs','The attacker takes back 15% or 30% of the damage they deal.',[stripTip,'Put Block Damage or a Shield on your attacker first.','Let Poison and HP Burn do the work instead of big hits.'],[...STRIP,'Poison','HP Burn']],
+['Magma Shield','Buffs','A Shield that also sends back the same amount of damage it takes.',['Use attacks that ignore it (listed below).','Remove it before you hit hard.','Put Block Damage on your attacker so the damage sent back does nothing.'],['Remove buffs','Block Buffs','Block Damage']],
+['Taunt','Buffs','Enemies can only target this champion. Attacks on everyone still hit everyone.',['Remove, steal or shorten it.','Use attacks that strike all enemies.'],STRIP],
+['Fortify','Buffs','Cuts enemy Ignore DEF effects by 15% or 25%.',[stripTip,'Use Decrease DEF. Fortify only weakens Ignore DEF.'],['Decrease DEF',...STRIP]],
+['Shatter','Buffs','The champion ignores an extra 7.5% or 15% of enemy DEF.',[stripTip,'Fortify on your team weakens it.'],['Fortify',...STRIP]],
+['Fervor','Buffs','The champion deals 10% more damage and takes 10% less.',[stripTip],STRIP],
+['Poison Cloud','Buffs','Blocks Poison damage, and enemies can only land weak hits on the champion.',['Place HP Burn before the cloud goes up. Then the cloud does not work.','Use attacks that ignore Poison Cloud (listed below).'],['HP Burn']],
+['Intercept','Buffs','Each stack blocks one control debuff, such as Stun, Sleep, Freeze, Provoke, Fear, Petrification or Sheep. This works even on ones that say they cannot be blocked.',['Use a cheap control skill first to burn off the stacks, then the real one.','Steal it. All the stacks come with it.','It does not stop other debuffs, so Decrease DEF and Weaken still land.'],['Steal buffs','Decrease DEF']],
+['Keen Sight','Buffs','The champion always hits the target they picked. Evade and effects that move the hit to someone else do not work.',['Remove or steal it.','Do not count on Evade. Use Block Damage or Unkillable, unless the skill ignores those.'],STRIP],
+['Life Barrier','Buffs','Extra HP on top of MAX HP, seen on Hydra heads. If it is still up when it ends, the head heals to full.',['Break it with damage before it runs out. That stuns the head for 1 turn.','It cannot be removed or stolen.','Some attacks ignore it (listed below).'],[]],
+['Stormcall','Buffs','A stack from Storm Herald Hekaton. When an ally with it lands a critical hit, he adds pure damage to the target.',['It needs critical hits, so Decrease C. RATE on his team helps.','Bring down Hekaton first.'],['Decrease C. RATE']],
+['Protected buff','Buffs','Not a buff of its own. A buff with a yellow border cannot be removed or stolen.',['Use attacks that ignore the buff.','Wait it out. It still ends when its turns run out.'],[]],
+...['ATK','DEF','SPD','ACC','RES','C. RATE','C. DMG'].map(s=>statUp(s,true)),
+...['DEF','ATK','SPD','ACC','RES','C. RATE','C. DMG'].map(statDown),
+['Weaken','Debuffs','The champion takes 15% or 25% more damage.',[cleanTip,'Strengthen makes up for some of it.'],['Strengthen',...CLEAN]],
+['Poison','Debuffs','Deals 2.5% or 5% of MAX HP at the start of each of their turns. Many can stack.',[cleanTip,'Block Damage stops it. A Shield soaks it up first.','Poison Cloud blocks it.'],['Remove debuffs','Block Debuffs','Block Damage','Poison Cloud']],
+['HP Burn','Debuffs','At the start of their turn, the champion and all their allies lose 3% of their MAX HP. Only one can be on a champion.',[cleanTip,'One burning champion hurts the whole team, so remove it quickly.','Do not hide in Stone Skin. HP Burn does 5 times the damage there.'],[...CLEAN,'Block Damage']],
+['Poison Sensitivity','Debuffs','Poison hurts the champion more: 25% or 50% extra.',[cleanTip,'Removing the Poison works just as well.'],CLEAN],
+['Heal Reduction','Debuffs','Cuts all healing by 50% or 100%.',[cleanTip,'Remove it before you heal, not after.','A Shield is not healing, so it still works.'],[...CLEAN,'Shield']],
+['Block Buffs','Debuffs','No new buffs can go on the champion.',[cleanTip,'Remove it first, then place your buffs.'],CLEAN],
+['Block Revive','Debuffs','The champion cannot be revived. It lasts the whole battle and cannot be blocked.',['Keep them alive with Unkillable or Block Damage until the attacker is dealt with.','Control the attacker before their turn.'],['Unkillable','Block Damage']],
+['Leech','Debuffs','Anyone who hits this champion heals for 18% of the damage.',[cleanTip,'Heal Reduction on the attackers cuts what they gain.'],['Heal Reduction',...CLEAN]],
+['Hex','Debuffs','When allies are hit, the hexed champion takes damage too: 10% of single-target hits and 2% of hits on everyone. It ignores DEF.',[cleanTip,'Block Damage on the hexed champion stops it. DEF does not help.'],[...CLEAN,'Block Damage']],
+['Bomb','Debuffs','Blows up when its turns run out. The damage ignores DEF.',['Remove it before it goes off.','Block Debuffs or high RES stops it landing.','Block Damage on the turn it goes off stops the damage.','Stone Skin and high DEF do not save you.'],[...CLEAN,'Block Damage']],
+['Berserk','Debuffs','The champion deals 50% more damage and takes 50% more.',['On an enemy: hit them first, while they take extra damage.','On your champion: remove it if they are about to be hit.'],['Remove debuffs']],
+["Hunter's Gaze",'Debuffs','Direct skill damage goes past Unkillable, Block Damage, Shield, Strengthen, Ally Protection, Increase DEF, Veil and Perfect Veil.',[cleanTip,'Evade still works against it.'],CLEAN],
+['Deathbrand','Debuffs','If the champion dies with this on, they get Block Revive.',['Remove it before they die.','Keep them alive with Unkillable or Block Damage.'],[...CLEAN,'Unkillable']],
+['Necrosis','Debuffs','Each dead teammate adds a stack. Each stack takes 5% of MAX HP every turn.',['Revive your dead. Each one revived takes a stack away.','Stone Skin clears it, but it comes back after if teammates are still dead.','It cannot be resisted or blocked, so do not count on that.'],['Revive','Stone Skin']],
+['Seal','Debuffs','Shuts off gear set effects and masteries. Plain stat boosts still count. Master Seal also shuts off blessings, relics and gemstones.',[cleanTip,'Some versions cannot be removed. The skill will say so.','Effects already running before it lands keep going.'],CLEAN],
+['Ensnare','Debuffs','Turn Meter fills on this champion are cut by 50% or 100%.',[cleanTip,'Use Increase SPD instead of Turn Meter fills.'],['Increase SPD',...CLEAN]],
+['Fatigue','Debuffs','After using an active skill, the champion falls asleep for 1 turn.',[cleanTip,'If the champion uses a skill that removes debuffs, it goes away with no Sleep.'],CLEAN],
+['Nullify','Debuffs','Blocks extra help: Extra Turns, Instant Turns, Ally Attacks, cooldown cuts, Evade and HP swaps do not work on this champion.',[cleanTip],CLEAN],
+['Pain Link','Debuffs','When the one who placed it is hurt, the linked champion takes a share of that damage.',[cleanTip,'Block Damage on the linked champion stops the damage.','Do not hit the one who placed it until the link is gone.'],[...CLEAN,'Block Damage']],
+['Siphon','Debuffs','Steals 5% of all stats except Ignore DEF for the one who placed it. It takes 5% more each time they take a turn, up to 50%.',['It cannot be removed, so stop it first with Block Debuffs or high RES.','Bring down the one who placed it quickly, before it builds up.'],['Block Debuffs']],
+['Obscure','Debuffs','The champion misses everything. Their skills deal no damage and place no debuffs on enemies.',['Block Debuffs or high RES stops it landing.','While it is on, use skills that heal or buff your team.','Against Krateion, removing it gives you Block Active Skills for 1 turn instead.'],['Block Debuffs']],
+['Infest','Debuffs','If the champion dies with this on, their team takes pure damage equal to 50% of the dead champion\'s MAX HP. Bosses cap it at 10%.',[cleanTip,'Keep the infested champion alive until it is gone.'],[...CLEAN,'Unkillable']],
+['Stun','Control','The champion loses their turns, and their cooldowns do not go down.',[holdTip],HOLD],
+['Freeze','Control','The champion loses their turns, and their cooldowns do not go down. They take 25% less damage while frozen.',[holdTip],HOLD],
+['Sleep','Control','The champion loses their turns until something hits them.',[holdTip,'Damage wakes them up, but not on the turn it was placed.'],HOLD],
+['Provoke','Control','The champion can only use their A1, and only on the one who provoked them.',[holdTip],HOLD],
+['Fear','Control','Each time the champion tries a skill, there is a 50% chance they lose the turn.',[holdTip],HOLD],
+['True Fear','Control','Like Fear, but when the skill fails it also goes on cooldown.',[holdTip,'Do not risk your best skill while it is on.'],HOLD],
+['Petrification','Control','Removes all buffs, skips the next turn and blocks new buffs. They take only 40% of normal damage, but Bombs hurt far more.',[holdTip,'Only removing debuffs helps while it is on. Heals and Turn Meter fills do nothing.','Do not pair it with Bombs on your own team.'],HOLD],
+['Sheep','Control','Turns the champion into a sheep with one weak attack. When it ends, or the sheep is defeated, they come back with 50% HP.',['Block Debuffs or Intercept stops it.','It mostly comes from the Polymorph blessing, which can trigger when you place debuffs on that champion or take their buffs. Leave that champion alone or protect yourself first.'],['Block Debuffs','Intercept']],
+['Block Active Skills','Control','The champion can only use their A1. Cooldowns still go down.',[cleanTip],CLEAN],
+['Block Passive Skills','Control','Shuts off the champion\'s passive skills, unless the passive says it cannot be blocked.',[cleanTip],CLEAN],
+['Enfeeble','Control','The champion can only land weak hits.',[cleanTip],CLEAN],
+['Reduce Turn Meter','Instant effects','Pushes the enemy back so they act later.',['High RES helps you resist it. Block Debuffs does not stop it.','A champion in Stone Skin cannot be pushed back.','Fill your own Turn Meter to catch up.'],['Stone Skin','Increase RES','Fill Turn Meter']],
+['Fill Turn Meter','Instant effects','Moves the champion or their team forward so they act sooner.',['Ensnare cuts it by 50% or 100%.','Lower their Turn Meter again.','Be faster and move first.'],['Ensnare','Reduce Turn Meter','Decrease SPD']],
+['Extra turn','Instant effects','The champion takes another turn right after this one.',['Nullify stops it.','Kill or control the champion before they start their chain.'],['Nullify','Stun']],
+['Instant Turn','Instant effects','The champion gets a turn at once, out of the normal order.',['Nullify stops it.','Watch what sets it off in the skill text and avoid doing that.'],['Nullify']],
+['Ally attack','Instant effects','Teammates join in with their A1 attacks.',['Nullify stops a champion joining in.','Put Reflect Damage or Counterattack on your team to punish the extra hits.'],['Nullify','Reflect Damage','Counterattack']],
+['Remove buffs','Instant effects','Takes buffs off enemies.',['High RES helps you resist it.','Protected buffs (yellow border) cannot be removed.','Put your buffs up after the enemy has used it.'],['Increase RES']],
+['Steal buffs','Instant effects','Takes buffs off enemies and gives them to the attacker or their team.',['High RES helps you resist it.','Protected buffs (yellow border), Veil and Perfect Veil cannot be stolen.','If it happens, remove or steal them back.'],['Increase RES','Remove buffs','Steal buffs']],
+['Shorten buffs','Instant effects','Takes turns off enemy buffs.',['High RES helps you resist it.','Use buffs that last longer, or extend them.'],['Increase RES','Extend buffs']],
+['Extend buffs','Instant effects','Adds turns to buffs. Unkillable, Block Damage, Revive On Death, Stone Skin, Taunt and Intercept cannot be extended.',['Remove or steal the buffs.'],['Remove buffs','Steal buffs']],
+['Buff Spread','Instant effects','Copies buffs from one champion to the whole team.',['Remove their buffs before the skill, or right after it.','Stone Skin, Veil, Taunt, Ally Protection and Intercept cannot be spread.'],['Remove buffs','Block Buffs']],
+['Remove debuffs','Instant effects','Takes debuffs off allies.',['Protected debuffs cannot be removed.','Place your debuffs after they have used it.','Increase its cooldown so it comes back later.'],['Increase enemy cooldowns']],
+['Shorten debuffs','Instant effects','Takes turns off the debuffs on allies.',['Place longer debuffs, or extend them.'],['Extend debuffs']],
+['Extend debuffs','Instant effects','Adds turns to debuffs already on enemies.',['Remove the debuffs before the extender takes a turn.'],['Remove debuffs']],
+['Transfer debuffs','Instant effects','Moves debuffs from one champion to another.',['Put Block Debuffs on your team first.','Place debuffs after they have used it.'],['Block Debuffs']],
+['Debuff Spread','Instant effects','Copies debuffs from one enemy to the rest of their team.',['Remove the debuffs quickly, so there is nothing to copy.','Put Block Debuffs on your team first.'],CLEAN],
+['Detonate','Instant effects','Sets off Bombs or other damage debuffs right away.',['Remove the debuffs before they are set off.','Block Damage stops the damage.'],['Remove debuffs','Block Damage']],
+['Reset / reduce cooldowns','Instant effects','Skills come back sooner.',['Increase their cooldowns.','Nullify stops cooldowns being cut.'],['Increase enemy cooldowns','Nullify']],
+['Increase enemy cooldowns','Instant effects','Enemy skills take longer to come back.',['High RES helps you resist it.','Use your key skill before they get to act.','Cut your own cooldowns to get skills back.'],['Increase RES','Reset / reduce cooldowns']],
+['Destroy MAX HP','Instant effects','Lowers MAX HP for the rest of the battle. It cannot be healed back.',['A champion in Stone Skin is immune.','Kill or control the attacker early. It adds up over a long fight.'],['Stone Skin','Stun']],
+['Heal','Instant effects','Gives HP back.',['Heal Reduction 100% stops it.'],['Heal Reduction']],
+['Revive','Instant effects','Brings a dead champion back.',['Block Revive stops it.','Kill or control the reviver first.'],['Block Revive','Stun']],
+['Ignore DEF','Instant effects','The hit treats part of the target\'s DEF as if it were not there.',['Fortify weakens it.','Do not rely on DEF alone. Use Strengthen, a Shield or Unkillable.'],['Fortify','Strengthen','Shield','Unkillable']]
+].map(([name,group,what,tips,find])=>({name,group,what,tips,find}));
+const abKey=s=>String(s).toLowerCase().replace(/\s+[\d.]+%$/,'').replace(/\bc\.\s*/,'c. ').trim().replace(/^master seal$/,'seal');
+const abMap=new Map(ABILITIES.map(a=>[abKey(a.name),a])),abilityFor=n=>abMap.get(abKey(n));
+let counterMap=null; // ability -> champions whose own skill text beats it
+function countersOf(name){
+ if(!counterMap){counterMap={ignore:new Map(),immune:new Map()};
+  const put=(m,n,h)=>{const k=abKey(n);if(!m.has(k))m.set(k,new Map());m.get(k).set(h.id,h);},names=t=>[...t.matchAll(/\[([^\[\]]+)\]/g)].map(x=>x[1]);
+  // cut each phrase where a condition starts: "ignores 25% DEF if the target is under [X]" does not ignore X
+  const cut=t=>t.split(/\b(?:if|when|while|whenever|unless|against|instead|for (?:each|every)|on (?:enemies|targets)|used|damage reduction of)\b/i)[0];
+  heroes.forEach(h=>(h.skills||[]).forEach(s=>(s.description||'').split(/(?<=[.\]])\s+(?=[A-Z])|\n+/).forEach(t=>{
+   for(const m of t.matchAll(/\b(?:ignor(?:e|es|ing)|can target enemies under)\b/gi)){if(/\b(?:not|cannot|never) $/i.test(t.slice(0,m.index)))continue;names(cut(t.slice(m.index+m[0].length))).forEach(n=>put(counterMap.ignore,n,h));}
+   for(const m of t.matchAll(/\bimmun(?:e|ity) (?:to|against)\b/gi)){if(/\b(?:if|when|whenever|against|not|enem(?:y|ies))\b[^.]*$/i.test(t.slice(0,m.index))&&!/become/i.test(t.slice(0,m.index)))continue;names(cut(t.slice(m.index+m[0].length))).forEach(n=>put(counterMap.immune,n,h));}
+  })));}
+ const get=m=>[...(m.get(abKey(name))?.values()||[])].sort((a,b)=>(b.rating?.score??-1)-(a.rating?.score??-1));
+ return {ignore:get(counterMap.ignore),immune:get(counterMap.immune)};}
+const officialText=a=>{const n={'Perfect Veil':'Veil','True Fear':'Fear'}[a.name]||a.name,e=(DB.effects?.effects||[]).find(x=>abKey(x.name)===abKey(n));return e?.description_official?e.description:'';};
+const hasFilter=n=>[...$('fEffect').options].some(o=>o.value===n);
+const heroCards=list=>`<div class="tierList">${list.map(h=>`<button type="button" data-id="${h.id}"><img loading="lazy" src="${esc(img(h))}" alt="" onerror="this.style.display='none'"><span>${esc(h.name)}<small>${esc(rarity(h))}</small></span></button>`).join('')}</div>`;
+const group=(title,list)=>list.length?`<details class="abMore"><summary>${esc(title)} (${list.length})</summary>${heroCards(list)}</details>`:'';
+function abilityBody(a){const c=countersOf(a.name),o=officialText(a),find=a.find.filter(hasFilter);
+ return `<div class="abBody"><h4>What it does</h4><p>${esc(a.what)}</p><h4>How to counter it</h4><ul>${a.tips.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>${group('Champions who ignore or get past it',c.ignore)}${group('Champions immune to it, some only at times',c.immune)}${find.length?`<h4>Find champions who bring a counter</h4><div class="chips">${find.map(n=>`<button type="button" class="chip" data-fx="${esc(n)}">${esc(n)} ›</button>`).join('')}</div>`:''}${hasFilter(a.name)?`<h4>Who has it</h4><div class="chips"><button type="button" class="chip" data-fx="${esc(a.name)}">Champions with ${esc(a.name)} ›</button></div>`:''}${o?`<details class="abMore"><summary>Full game text</summary><p class="abFull">${esc(o)}</p></details>`:''}</div>`;}
+function renderAbilities(){const q=expand($('aSearch').value),was=new Set([...document.querySelectorAll('#aRows .ability[open]')].map(d=>d.dataset.ab));
+ const flat=x=>x.toLowerCase().replace(/[\s.]/g,''),hit=ABILITIES.filter(a=>flat(a.name).includes(flat(q))),rows=hit.length?hit:ABILITIES.filter(a=>(a.what+' '+a.tips.join(' ')).toLowerCase().includes(q));
+ $('aRows').innerHTML=[...new Set(rows.map(a=>a.group))].map(g=>`<h3 class="abGroup">${g}</h3>${rows.filter(a=>a.group===g).map(a=>`<details class="ability" data-ab="${esc(a.name)}"><summary>${esc(a.name)}</summary></details>`).join('')}`).join('')||'<div class="empty">No ability matches that word.</div>';
+ document.querySelectorAll('#aRows .ability').forEach(d=>{if(was.has(d.dataset.ab)||rows.length===1)openRow(d);});}
+function openRow(d){openRowBody(d);d.open=true;}
+function openAbility(name){const a=abilityFor(name);if(!a)return;$('aSearch').value='';document.querySelectorAll('#aRows .ability').forEach(d=>{d.open=false;});setView('abilities');renderAbilities();
+ const d=[...document.querySelectorAll('#aRows .ability')].find(x=>x.dataset.ab===a.name);openRow(d);d.scrollIntoView({block:'start'});}
+function setupAbilities(){
+ $('aSearch').addEventListener('input',renderAbilities);
+ $('aRows').addEventListener('click',e=>{const s=e.target.closest('.ability>summary');if(s)openRowBody(s.parentNode);const b=e.target.closest('[data-id],[data-fx]');if(!b)return;go(()=>b.dataset.id?openHero(b.dataset.id):openFilter({},[b.dataset.fx]));});}
+function openRowBody(d){if(!d.querySelector('.abBody'))d.insertAdjacentHTML('beforeend',abilityBody(abilityFor(d.dataset.ab)));}
+// Under each skill: what its effects mean, without leaving the champion page
+const skillMeans=s=>{const text=s.description||'',names=[...[...text.matchAll(/\[([^\[\]]+)\]/g)].map(x=>x[1]),...(s.effects||[]).flatMap(effectNames),...(/ignor\w+ [^.\[]*\bDEF\b/i.test(text)?['Ignore DEF']:[])];
+ const a=[...new Set(names.map(abilityFor).filter(Boolean))];
+ return a.length?`<details class="abMore"><summary>What these effects mean</summary>${a.map(x=>`<div class="mean"><b>${esc(x.name)}</b><p>${esc(x.what)}</p><button type="button" class="chip" data-ability="${esc(x.name)}">How to counter ${esc(x.name)} ›</button></div>`).join('')}</details>`:'';};
 /* ---- Tier list ---- */
 const bossesOf=h=>h.boss_teams?.bosses||[];
 function setupTiers(){
@@ -230,8 +364,8 @@ function setupTiers(){
  const copy=id=>[...$(id).options].map(o=>`<option value="${esc(o.value)}">${esc(o.text)}</option>`).join('');
  $('tPick').innerHTML=`<label class="wide">Tier list for<select id="tWhere"><optgroup label="Ranked in tiers"><option value="">Overall</option>${list(h=>(h.rating?.locations||[]).map(l=>[l.key,l.name])).map(o=>opt(o)).join('')}</optgroup><optgroup label="Single bosses: most used first">${list(h=>bossesOf(h).map(b=>[b.boss.key,b.boss.name])).map(o=>opt(o,'boss:')).join('')}</optgroup></select></label><label>Rarity<select id="tRarity">${copy('rarity')}</select></label><label>Faction<select id="tFaction">${copy('faction')}</select></label>`;
  $('tPick').addEventListener('change',renderTiers);
- $('detail').addEventListener('click',e=>{const b=e.target.closest('[data-boss],[data-tier],[data-f],[data-fx]');if(!b||!selected)return;const id=selected.id,d=b.dataset;
-  go(()=>d.boss?openTiers('boss:'+d.boss,id):d.tier!==undefined?openTiers(d.tier,id):openFilter(d.f?JSON.parse(d.f):{},d.fx?[d.fx]:[]));});
+ $('detail').addEventListener('click',e=>{const b=e.target.closest('[data-boss],[data-tier],[data-f],[data-fx],[data-ability]');if(!b||!selected)return;const id=selected.id,d=b.dataset;
+  go(()=>d.ability?openAbility(d.ability):d.boss?openTiers('boss:'+d.boss,id):d.tier!==undefined?openTiers(d.tier,id):openFilter(d.f?JSON.parse(d.f):{},d.fx?[d.fx]:[]));});
  document.addEventListener('click',e=>{if(e.target.closest('.backBtn')&&step>0)history.back();});
  try{history.scrollRestoration='manual';}catch(e){}
  history.replaceState({step:0},'');
@@ -240,14 +374,16 @@ function setupTiers(){
 }
 /* ---- Links and Back: every link remembers the page it left, so Back (button or phone) returns there ---- */
 let step=0,stops=[];
-const FIELDS=()=>[...document.querySelectorAll('main .controls select,main .controls input,#fpanel select,#fpanel input,#tPick select')];
-const snap=()=>({view,id:selected?.id,fx:[...fx],vals:FIELDS().map(x=>[x.id,x.value]),y:scrollY,ly:$('list').scrollTop,open:[...document.querySelectorAll('#tRows details')].map(d=>d.open),here:document.querySelector('#tRows .here')?.dataset.id});
+const FIELDS=()=>[...document.querySelectorAll('main .controls select,main .controls input,#fpanel select,#fpanel input,#tPick select,#aSearch')];
+const snap=()=>({view,id:selected?.id,fx:[...fx],vals:FIELDS().map(x=>[x.id,x.value]),y:scrollY,ly:$('list').scrollTop,open:[...document.querySelectorAll('#tRows details')].map(d=>d.open),here:document.querySelector('#tRows .here')?.dataset.id,ab:[...document.querySelectorAll('#aRows .ability[open]')].map(d=>[d.dataset.ab,[...d.querySelectorAll('.abMore')].map(m=>m.open)]),means:[...document.querySelectorAll('#detail .abMore')].map(d=>d.open)});
 function restore(p){p.vals.forEach(([i,v])=>{$(i).value=v;});fx=[...p.fx];selected=heroes.find(h=>h.id===p.id)||null;
  setView(p.view);if(p.view==='tiers'){renderTiers();document.querySelectorAll('#tRows details').forEach((d,i)=>{d.open=!!p.open[i];});if(p.here)document.querySelector(`#tRows [data-id="${p.here}"]`)?.classList.add('here');}
+ if(p.view==='abilities'){renderAbilities();const was=new Map(p.ab);document.querySelectorAll('#aRows .ability').forEach(d=>{d.open=false;if(was.has(d.dataset.ab)){openRow(d);d.querySelectorAll('.abMore').forEach((m,i)=>{m.open=!!was.get(d.dataset.ab)[i];});}});}
  if(selected)detail(selected);else $('detail').innerHTML='<div class="empty">Choose a champion to view skills, stats, aura and books.</div>';
+ document.querySelectorAll('#detail .abMore').forEach((d,i)=>{d.open=!!p.means[i];});
  requestAnimationFrame(()=>{$('list').scrollTop=p.ly;scrollTo(0,p.y);});}
 function go(open){stops[step]=snap();stops.length=step+1;step++;history.pushState({step},'');document.body.classList.add('canback');open();}
-function setView(v){view=v;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active',x.dataset.view===v));showTiers(v==='tiers');if(v!=='tiers')render();}
+function setView(v){view=v;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active',x.dataset.view===v));showTiers(v==='tiers');showAbilities(v==='abilities');if(v!=='tiers'&&v!=='abilities')render();}
 function openHero(id){selected=heroes.find(h=>h.id==id);setView('all');detail(selected);$('detail').scrollIntoView({block:'start'});}
 function openTiers(where,id){$('tWhere').value=where;$('tRarity').value='';$('tFaction').value='';setView('tiers');renderTiers();
  const c=document.querySelector(`#tRows [data-id="${id}"]`);if(c){c.closest('details').open=true;c.classList.add('here');c.scrollIntoView({block:'center'});}}
@@ -257,6 +393,7 @@ const link=(f,html,cls='chip')=>`<button type="button" class="${cls}" data-f="${
 let effectIndex=null;
 const linkEffects=text=>{if(!effectIndex)effectIndex=new Map([...$('fEffect').options].filter(o=>o.value).map(o=>[o.value.toLowerCase(),o.value]));
  return esc(text).replace(/\[([^\[\]]+)\]/g,(m,n)=>{const k=effectIndex.get(n.toLowerCase());return k?`[<button type="button" class="fxl" data-fx="${esc(k)}">${n}</button>]`:m;});};
+function showAbilities(on){document.querySelector('main').classList.toggle('abilities',on);if(on)document.querySelector('main').classList.add('tiering');$('abilityView').hidden=!on;if(on&&!$('aRows').innerHTML)renderAbilities();}
 function showTiers(on){document.querySelector('main').classList.toggle('tiering',on);$('tierView').hidden=!on;if(on&&!$('tRows').innerHTML)renderTiers();}
 function renderTiers(){
  const w=fv('tWhere'),pool=heroes.filter(h=>(!fv('tRarity')||rarity(h)===fv('tRarity'))&&(!fv('tFaction')||faction(h)===fv('tFaction')));
@@ -281,7 +418,7 @@ function render(){let q=$('search').value.trim().toLowerCase(),r=$('rarity').val
 }
 function detail(h){if(!h)return;let st,statRows=()=>STATS.map(([k,n])=>[n,st[k],/^crit/.test(k)?'%':'',k]);let statGrid=x=>{st=x?.max||x?.base||{};return statRows().map(([n,v,u,k])=>link({fSort:k},`<b>${esc(n)}</b><span>${v==null?'—':Number(v).toLocaleString()+u}</span>`,'stat')).join('');};
  let aura=h.aura?.text?h.aura.text:h.aura?`${h.aura.name||'Aura'}: ${h.aura.value??''}${h.aura.stat?' '+h.aura.stat:''}${h.aura.condition?' · '+h.aura.condition:''}`:'No aura listed';
- let skills=(h.skills||[]).map(s=>`<div class="skill"><div class="skillTitle">${esc(s.slot||'Skill')} — ${esc(s.name||'')} ${s.passive?'(Passive)':''}${h.forms?.length>1&&s.form?' · Form '+esc(s.form):''}</div><div class="sub">Cooldown: ${s.cooldown_booked??s.cooldown??'—'}${s.cooldown!=null?' turns':''}</div><p>${linkEffects(s.description||'')}</p>${s.books_summary?.length?`<div class="sub">Books: ${esc(s.books_summary.join(' · '))}</div>`:''}</div>`).join('');
+ let skills=(h.skills||[]).map(s=>`<div class="skill"><div class="skillTitle">${esc(s.slot||'Skill')} — ${esc(s.name||'')} ${s.passive?'(Passive)':''}${h.forms?.length>1&&s.form?' · Form '+esc(s.form):''}</div><div class="sub">Cooldown: ${s.cooldown_booked??s.cooldown??'—'}${s.cooldown!=null?' turns':''}</div><p>${linkEffects(s.description||'')}</p>${skillMeans(s)}${s.books_summary?.length?`<div class="sub">Books: ${esc(s.books_summary.join(' · '))}</div>`:''}</div>`).join('');
  let favorite=prefs.favorites.includes(h.id);$('detail').innerHTML=`<button class="primary backBtn" type="button">← Back</button><div class="detailHead">${img(h)?`<img src="${esc(img(h))}" onerror="this.style.display='none'">`:''}<div><h2>${esc(h.name)}</h2><div class="chips">${link({rarity:rarity(h)},esc(rarity(h)))}${link({affinity:affinity(h)},esc(affinity(h)))}${link({faction:faction(h)},esc(faction(h)))}${link({fRole:val(h.role)},esc(val(h.role)))}</div><div class="sub">${esc(h.slug||'')}</div></div></div><div class="actions"><button id="favBtn">${favorite?'★ Remove favorite':'☆ Add favorite'}</button><button id="addCurrent">＋ Add to category</button></div><div class="section"><p class="tnote">Tap anything outlined or underlined to see the champions it links to.</p><h3>Max-level base stats</h3>${h.forms?.length>1?h.forms.map(f=>`<p><b>Form ${esc(f.form)} · ${esc(val(f.role))}</b></p><div class="stats">${statGrid(f.stats)}</div>`).join(''):`<div class="stats">${statGrid(h.stats)}</div>`}</div><div class="section"><h3>Aura</h3>${h.aura?.parts?.length?link({fAura:h.aura.parts[0].stat?.key||'',fArea:h.aura.parts[0].area?.key||''},esc(aura)):`<p>${esc(aura)}</p>`}</div><div class="section"><h3>Skills & book upgrades</h3>${skills||'<p>No skill details in this record.</p>'}</div>${h.tags?.length?`<div class="section"><h3>Tags / abilities</h3><div class="chips">${h.tags.map(t=>link({fTag:t.key},esc(val(t)))).join('')}</div></div>`:''}${h.hellhades?`<div class="hhbox"><h3>HellHades Guide Data</h3><div class="hhgrid"><div class="hhitem"><b>Overall rating</b>${esc(h.hellhades.overallRating||'Not listed')}</div><div class="hhitem"><b>Book value</b>${esc(h.hellhades.bookValue||'Not listed')}</div><div class="hhitem"><b>Book priority</b>${esc((h.hellhades.bookPriority||[]).join(', ')||'Not listed')}</div><div class="hhitem"><b>Profile updated</b>${esc(h.hellhades.lastUpdated||'Unknown')}</div></div><p>${esc(h.hellhades.overview||'')}</p><div class="section"><h3>Recommended PVE build</h3><p><b>Stats:</b> ${esc((h.hellhades.pveStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pveSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Recommended PVP build</h3><p><b>Stats:</b> ${esc((h.hellhades.pvpStats||[]).join(', ')||'Not listed')}</p><p><b>Sets:</b> ${esc((h.hellhades.pvpSets||[]).join(', ')||'Not listed')}</p></div><div class="section"><h3>Content notes</h3><ul>${(h.hellhades.useNotes||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="sub">${esc(h.hellhades.dungeonRatingsNote||'')}</p></div><p class="hhsource">Source: <a href="${esc(h.hellhades.url)}" target="_blank" rel="noopener">HellHades champion guide</a>. Ratings and recommendations are HellHades data, separate from the base game data.</p></div>`:''}${h.rating?`<div class="section"><h3>Community rating</h3><p><button type="button" class="chip" data-tier="">Overall: ${esc(h.rating.tier||'')} · ${esc(h.rating.score??'')} / 100</button></p><div class="stats">${(h.rating.locations||[]).map(l=>`<button type="button" class="stat" data-tier="${esc(l.key)}"><b>${esc(l.name)}</b><span>${esc(l.tier)} · ${esc(l.score)}</span></button>`).join('')}</div></div>`:''}${bossesOf(h).length?`<div class="section"><h3>Most used against these bosses</h3><p class="tnote">Tap a boss to see its top champions.</p><div class="chips">${bossesOf(h).map(b=>`<button class="bossBtn" data-boss="${esc(b.boss.key)}">${esc(b.boss.name)} #${esc(b.rank)} ›</button>`).join('')}</div></div>`:''}`;
  $('favBtn').onclick=()=>{prefs.favorites=favorite?prefs.favorites.filter(x=>x!==h.id):[...prefs.favorites,h.id];save();render();detail(h);};$('addCurrent').onclick=()=>$('addCat').click();
 }
